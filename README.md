@@ -1,11 +1,8 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+
 
 # 🛡️ GuardianAI - Your 24/7 Autonomous Security Engineer
 
-**AI-Powered Code Protection That Never Sleeps - Built with Google's ADK, Vertex AI & Gemini 2.5 Flash**
-
+**AI-Powered Code Protection That Never Sleeps - Built with Google's ADK, Vertex AI & Gemini 2.5 Flash*
 GuardianAI is an autonomous AI agent that acts as your personal security guardian. Using Google's Agent Development Kit (ADK) and Vertex AI, it continuously monitors your repositories, detects 100+ vulnerability patterns across OWASP Top 10, and autonomously creates Pull Requests with security fixes. Built for the GenAI Hackathon Mumbai 2025.
 
 Security & signing notes:

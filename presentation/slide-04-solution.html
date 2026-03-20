@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Solution</title><link rel="stylesheet" href="./styles.css" /></head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">Solution</div>
+        <div class="subtitle">How GuardianAI solves the problem</div>
+      </div>
+      <div class="nav-links"><a class="btn secondary" href="slide-03-problem.html">Prev</a><a class="btn" href="slide-05-architecture.html">Next</a></div>
+    </div>
+
+    <div class="section">
+      <div class="h2">Approach</div>
+      <ul class="points">
+        <li>Server-side AI analysis using Gemini via Vertex to generate contextual fixes (API by default; optional `gcloud` CLI supported).</li>
+        <li class="h2">Quick CLI Snippet</li>
+        <pre class="code">gcloud auth login
+# set project and enable CLI mode
+gcloud config set project YOUR_PROJECT_ID
+# in .env.local
+USE_GEMINI_CLI=true
+</pre>      <div class="h2">Sharing Patches with Judges</div>
+      <p class="p">Generated patches are persisted on the server and can be downloaded as JSON files (use <code>/api/patches</code> to list and <code>/api/patches/:id/download</code> to get a single patch). Use the "View Patches" button in the UI to export proof artifacts.</p>        <li>Dry-run edits previewed in UI (client-side) before PR creation.</li>
+        <li>Proposal & approval flow to allow human-in-the-loop review, or auto-PR when trusted.</li>
+        <li>Secure PR creation using GitHub token only on server; no keys leaked to clients.</li>
+      </ul>
+
+      <div class="h2">Why this is better</div>
+      <ul class="points">
+        <li>Reduces developer time spent on simple or repetitive fixes.</li>
+        <li>Maintains audit trail (proposals, approvals, PRs) for compliance.</li>
+        <li>Allows controlled automation with fallbacks (demo edits) when AI quota is exhausted.</li>
+      </ul>
+    </div>
+
+    <div class="footer"><div class="p">Next: architecture</div><div></div></div>
+  </div>
+</body>
+</html>

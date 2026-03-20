@@ -1,0 +1,13 @@
+Meet Guardian Ai — your team's assistant for finding, fixing, and shipping secure code faster.
+
+Security reviews are slow, manual, and often miss subtle regressions. Teams waste time triaging noise instead of fixing real risk.
+
+Guardian Ai automates scanning, prioritizes real risk, proposes fixes, and integrates with your PR workflow — all with explainable suggestions and audit trails.
+
+It runs lightweight agents, uses explainability to surface the why, and gives safe, verifiable changes your team can review and ship.
+
+Teams cut review time, ship more securely, and keep auditors happy — with less overhead and fewer late-stage surprises.
+
+Here’s a quick look at the dashboard and the automatic patch suggestions in action.
+
+Try Guardian Ai today — visit the repo or run the demo to see it in action. We’d love your feedback.

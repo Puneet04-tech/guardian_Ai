@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+body { font-family: 'Google Sans', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background: #0f1724; color: #e6eef8; margin:0; }
+.container { max-width: 1100px; margin:40px auto; padding:48px; background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); border-radius:12px; box-shadow: 0 10px 30px rgba(2,6,23,0.6); }
+.header { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+.title { font-size:28px; font-weight:700; color:#fff; }
+.subtitle { font-size:14px; color:#9fb3d6; }
+.section { margin-top:18px; }
+.h1 { font-size:40px; color:#fff; margin:8px 0; }
+.h2 { font-size:22px; color:#dbe9ff; margin:6px 0; }
+.p { color:#c7dcef; line-height:1.5; }
+.kv { display:flex; gap:18px; margin-top:12px; }
+.card { background: rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.03); padding:16px; border-radius:8px; }
+.footer { display:flex; justify-content:space-between; align-items:center; margin-top:28px; }
+.nav { display:flex; gap:8px; }
+.btn { background:#2f6df6; color:white; padding:10px 14px; border-radius:8px; text-decoration:none; font-weight:600; }
+.btn.secondary { background:transparent; border:1px solid rgba(255,255,255,0.06); color:#cfe3ff; }
+.code { font-family: monospace; background: rgba(0,0,0,0.25); padding:6px 8px; border-radius:6px; color:#dff1ff; }
+ul.points { margin:8px 0 0 18px; }
+li { margin:8px 0; }
+.logo { display:flex; align-items:center; gap:10px; }
+.logo .mark { width:40px; height:40px; border-radius:8px; background:linear-gradient(135deg,#3b82f6,#06b6d4); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; }
+.nav-links { display:flex; gap:8px; }
+kbd { background:#061026; padding:6px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.03); }
+/* Responsive */
+@media (max-width:900px){ .container{ margin:20px; padding:24px;} .h1{ font-size:28px;} }
+
+/* Print-specific overrides to make slides fill the printed page */
+@media print {
+	/* Use white paper background for print */
+	body { background: white !important; color: #0b1220 !important; }
+	/* Each print-page should match paper size and contain the slide centered */
+	.print-page { width: 210mm; height: 297mm; box-sizing: border-box; page-break-after: always; display: flex; align-items: center; justify-content: center; padding: 20mm; }
+	/* Remove rounded corners, shadows, and constrained widths for printing */
+	.container { max-width: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
+	/* Ensure text uses legible print colors */
+	.title, .h1, .h2, .p { color: #0b1220 !important; }
+	.subtitle, .kv, .card, .footer, li, .p { color: #1f2b40 !important; }
+	.btn { box-shadow: none !important; }
+	/* Hide interactive-only elements that don't make sense on paper */
+	.nav-links, .nav, .btn.secondary { display: none !important; }
+}

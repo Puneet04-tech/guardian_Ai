@@ -1,0 +1,19 @@
+<svg width="800" height="360" viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="GuardianAI architecture diagram">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 L3,5 z" fill="#0b1220" />
+    </marker>
+  </defs>
+  <rect x="20" y="30" rx="8" ry="8" width="140" height="60" fill="#3b82f6" opacity="0.95" />
+  <text x="90" y="58" font-size="12" fill="white" text-anchor="middle" font-weight="700">User Browser</text>
+  <rect x="220" y="20" rx="8" ry="8" width="180" height="90" fill="#06b6d4" opacity="0.95" />
+  <text x="310" y="48" font-size="12" fill="#071021" text-anchor="middle" font-weight="700">API Server (Express)</text>
+  <rect x="440" y="20" rx="8" ry="8" width="170" height="90" fill="#10b981" opacity="0.95" />
+  <text x="525" y="48" font-size="12" fill="#071021" text-anchor="middle" font-weight="700">Gemini / Vertex</text>
+  <line x1="160" y1="60" x2="220" y2="60" stroke="#e6eef8" stroke-width="2" marker-end="url(#arrow)" />
+  <line x1="400" y1="60" x2="440" y2="60" stroke="#e6eef8" stroke-width="2" marker-end="url(#arrow)" />
+  <rect x="220" y="160" rx="8" ry="8" width="160" height="60" fill="#f97316" opacity="0.95" />
+  <text x="300" y="188" font-size="12" fill="#071021" text-anchor="middle" font-weight="700">GitHub (PRs)</text>
+  <rect x="440" y="160" rx="8" ry="8" width="170" height="60" fill="#a78bfa" opacity="0.95" />
+  <text x="525" y="188" font-size="12" fill="#071021" text-anchor="middle" font-weight="700">Patch Store (JSON/ZIP)</text>
+</svg>

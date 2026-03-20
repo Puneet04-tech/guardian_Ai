@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Reliable Features</title><link rel="stylesheet" href="./styles.css" /></head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">Reliable Features — GuardianAI</div>
+        <div class="subtitle">Judge-focused summary of the most reliable features</div>
+      </div>
+      <div class="nav-links"><a class="btn secondary" href="slide-05-architecture.html">Prev</a><a class="btn" href="slide-06-workflow.html">Next</a></div>
+    </div>
+
+    <div class="section">
+      <div class="h2">Summary</div>
+      <p class="p">Safety-first features: dry-run previews, server-side orchestration, persistent patch evidence, demo & CLI fallbacks, and deterministic local patterns.</p>
+
+      <div class="h2">Core Capabilities</div>
+      <ul class="points">
+        <li><strong>Dry-Run Preview</strong> — proposed edits visible before any PR creation.</li>
+        <li><strong>Patch Persistence</strong> — per-patch JSON records and ZIP export for immutable proof.</li>
+        <li><strong>Demo Fallback</strong> — reproducible demo edits when quota is exhausted (persisted with demoFallback flag).</li>
+        <li><strong>CLI Fallback</strong> — use <code>gcloud</code> for project-scoped authenticated model calls.</li>
+        <li><strong>Local Intelligence</strong> — 100+ deterministic patterns ensure baseline value even without API access.</li>      <li><strong>New Integrations</strong> — SCA (Software Composition Analysis), CI Check Runs, and IaC/DAST placeholders to broaden security coverage.</li>
+      <li><strong>Patch Signing & Certificates</strong> — sign persisted patches, download JSON certificate or PDF for judge evidence.</li>
+      <li><strong>Auto-Test Generation</strong> — suggest Jest test skeletons to validate fixes quickly.</li>        <li><strong>Server-side Keys</strong> — no tokens in the browser; server performs all GitHub and model actions.</li>
+      </ul>
+
+      <div class="h2">Demo Checklist</div>
+      <ol class="points">
+        <li>Analyze repo → Create PR → Dry-Run → Inspect edits → Confirm Create PR (or use demo edits).</li>
+        <li>Open PatchList → download patch JSON and ZIP for evidence.</li>
+        <li>Show presentation PDF and judge handout as artifacts.</li>
+      </ol>
+    </div>
+
+    <div class="footer"><div class="p">Slide — Reliable Features</div><div></div></div>
+  </div>
+</body>
+</html>

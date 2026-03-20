@@ -1,0 +1,55 @@
+{
+  "name": "guardianai",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "GuardianAI - Your 24/7 Autonomous Security Engineer powered by Google ADK, Vertex AI, and Gemini 2.5 Flash",
+  "keywords": [
+    "guardianai",
+    "security",
+    "ai",
+    "adk",
+    "vertex-ai",
+    "autonomous-agent",
+    "vulnerability-scanner",
+    "owasp",
+    "code-guardian"
+  ],
+  "scripts": {
+    "dev": "concurrently \"vite\" \"npm run dev:server\"",
+    "dev:server": "node --loader ts-node/esm server/autofix.ts",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy:agent": "node deploy-agent.js",
+    "test:patterns": "node test-patterns.js",
+    "test:gemini-cli": "node --loader ts-node/esm scripts/test-gemini-cli.js",
+    "demo": "node --loader ts-node/esm server/demo.ts demo",
+    "test:context": "node --loader ts-node/esm server/demo.ts test",
+    "validate:rocketchat": "node --loader ts-node/esm server/demo.ts validate",
+    "dashboard": "node --loader ts-node/esm server/demo.ts dashboard"
+  },
+  "dependencies": {
+    "@google/genai": "^1.33.0",
+    "body-parser": "^2.2.1",
+    "d3": "^7.9.0",
+    "express": "^5.2.1",
+    "framer-motion": "^12.23.26",
+    "lucide-react": "^0.561.0",
+    "node-fetch": "^2.7.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "recharts": "^3.5.1",
+    "archiver": "^5.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.19.3",
+    "@vitejs/plugin-react": "^5.0.0",
+    "concurrently": "^9.2.1",
+    "puppeteer": "^24.34.0",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0",
+    "@types/archiver": "^5.1.1"
+  }
+}

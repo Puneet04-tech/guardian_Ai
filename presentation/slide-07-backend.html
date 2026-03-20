@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Backend & Security</title><link rel="stylesheet" href="./styles.css" /></head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">Backend & Security</div>
+        <div class="subtitle">Server responsibilities and protections</div>
+      </div>
+      <div class="nav-links"><a class="btn secondary" href="slide-06-workflow.html">Prev</a><a class="btn" href="slide-08-prflow.html">Next</a></div>
+    </div>
+
+    <div class="section">
+      <div class="h2">Server Responsibilities</div>
+      <ul class="points">
+        <li>Hold and use `GITHUB_TOKEN` only on server; never expose to clients.</li>
+        <li>Call AI service (Gemini) and process responses; implement quota handling and demo fallbacks.</li>
+        <li>Manage proposals store for approval, and create/update branches & files via GitHub API when approved.</li>
+      </ul>
+
+      <div class="h2">Security Controls</div>
+      <ul class="points">
+        <li>Minimal scope tokens recommended (repo-level least privilege for PR creation).</li>
+        <li>Proposal approval flow keeps humans in the loop for high-risk changes.</li>
+        <li>Audit logging and proposal metadata stored for traceability.</li>
+      </ul>
+    </div>
+
+    <div class="footer"><div class="p">Next: PR flow demo</div><div></div></div>
+  </div>
+</body>
+</html>

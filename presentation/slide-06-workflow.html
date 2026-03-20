@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>Agent Workflow</title><link rel="stylesheet" href="./styles.css" /></head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">Agent Workflow</div>
+        <div class="subtitle">How the autonomous agent operates</div>
+      </div>
+      <div class="nav-links"><a class="btn secondary" href="slide-05-architecture.html">Prev</a><a class="btn" href="slide-07-backend.html">Next</a></div>
+    </div>
+
+    <div class="section">
+      <div class="h2">Steps</div>
+      <ul class="points">
+        <li><strong>Autoscan</strong> — periodically run configured repo scans.</li>
+        <li><strong>Detect</strong> — identify vulnerabilities, secrets, and risky patterns using static analysis + ML heuristics.</li>
+        <li><strong>Propose</strong> — generate targeted patches with minimal scope using Gemini.</li>
+        <li><strong>Review</strong> — present dry-run edits to human reviewer; allow acceptance, modification, or rejection.</li>
+        <li><strong>PR Create</strong> — upon approval (or auto-mode), create PR securely via server.</li>
+      </ul>
+
+      <div class="h2">Safety features</div>
+      <ul class="points">
+        <li>Dry-run preview before any changes are pushed.</li>
+        <li>Server-side tokens and audit logs for every generated proposal and PR.</li>
+        <li>Quota-aware fallbacks (demo edits) when AI API limits are hit.</li>
+      </ul>
+    </div>
+
+    <div class="footer"><div class="p">Next: Backend & security</div><div></div></div>
+  </div>
+</body>
+</html>

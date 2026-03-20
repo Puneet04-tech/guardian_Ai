@@ -9,7 +9,8 @@ export enum EngineType {
   THREATHUNTER = 'ThreatHunter',
   SECUREVAULT = 'SecureVault',
   PENTEST = 'PenTest',
-  DASHBOARD = 'Dashboard'
+  DASHBOARD = 'Dashboard',
+  ROCKETCHAT = "ROCKETCHAT"
 }
 
 export interface MetricCardProps {

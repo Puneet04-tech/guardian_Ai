@@ -25,7 +25,8 @@ import {
   Play,
   Pause,
   Timer,
-  Rocket
+  Rocket,
+  Cpu
 } from 'lucide-react';
 import { EngineType, AnalysisResult } from './types';
 import { DevDNAView, BugPredictorView, ArchGuardView, CloudCostView, DataLineageView } from './components/EngineViews';
@@ -666,6 +667,8 @@ const App: React.FC = () => {
           <NavItem engine={EngineType.ARCHGUARD} icon={ShieldAlert} label="ArchGuard" />
           <NavItem engine={EngineType.CLOUDCOST} icon={DollarSign} label="CloudCost" />
           <NavItem engine={EngineType.DATALINEAGE} icon={Network} label="DataLineage" />
+          <div className="pt-4 pb-2 px-4 text-xs font-semibold text-purple-600 uppercase tracking-wider">🚀 AI Tools</div>
+          <NavItem engine={EngineType.ROCKETCHAT} icon={Cpu} label="RocketChat Analyzer" />
         </nav>
 
         <div className="p-4 border-t border-slate-700/50 space-y-3">

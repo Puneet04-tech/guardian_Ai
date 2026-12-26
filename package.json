@@ -27,6 +27,7 @@
     "eval": "node --experimental-strip-types evals/run.ts",
     "eval:json": "node --experimental-strip-types evals/run.ts --json",
     "eval:real": "node --experimental-strip-types evals/realWorld.ts",
+    "eval:rag": "node --experimental-strip-types evals/ragEval.ts",
     "eval:llm": "node --experimental-strip-types evals/llmEval.ts",
     "test:gemini-cli": "node --loader ts-node/esm scripts/test-gemini-cli.js",
     "demo": "node --loader ts-node/esm server/demo.ts demo",

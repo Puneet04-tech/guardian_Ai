@@ -5,6 +5,7 @@ import { analyzeTaintWithAst } from '../engine/astTaint.ts';
 import type { Pack } from '../engine/rules.ts';
 import { configuredProvider, generateText } from '../server/llm.ts';
 import { runRepairLoop } from '../server/autofixLoop.ts';
+import { TelemetryCollector, wilson95CI } from '../server/telemetry.ts';
 import { EVAL_DATASET } from './dataset.ts';
 
 /**
@@ -67,6 +68,7 @@ async function main() {
   const cases = EVAL_DATASET.filter((c) => c.vulnerable).slice(0, Math.max(1, limit));
 
   const results = [];
+  const telemetry = new TelemetryCollector();
   let modelName = '';
 
   for (const item of cases) {
@@ -87,16 +89,40 @@ async function main() {
       })),
       maxAttempts,
       packs: ALL_PACKS,
-      generate: async ({ systemPrompt, userPrompt }) => {
-        const res = await generateText({
-          systemPrompt,
-          userPrompt,
-          jsonMode: true,
-          temperature: 0.1,
-          maxOutputTokens: 2048,
-        });
-        modelName = res.model;
-        return { text: res.text, model: res.model };
+      generate: async ({ systemPrompt, userPrompt, attempt }) => {
+        const tCall = performance.now();
+        try {
+          const res = await generateText({
+            systemPrompt,
+            userPrompt,
+            jsonMode: true,
+            temperature: 0.1,
+            maxOutputTokens: 2048,
+          });
+          modelName = res.model;
+          telemetry.record({
+            provider,
+            model: res.model,
+            latencyMs: Math.round(performance.now() - tCall),
+            inputTokens: Math.ceil((systemPrompt.length + userPrompt.length) / 4),
+            outputTokens: Math.ceil(res.text.length / 4),
+            status: 'ok',
+            attempt,
+          });
+          return { text: res.text, model: res.model };
+        } catch (err: any) {
+          telemetry.record({
+            provider,
+            model: modelName || 'unknown',
+            latencyMs: Math.round(performance.now() - tCall),
+            inputTokens: Math.ceil((systemPrompt.length + userPrompt.length) / 4),
+            outputTokens: 0,
+            status: 'error',
+            errorCode: err?.code || 'LLM_ERROR',
+            attempt,
+          });
+          throw err;
+        }
       },
     });
 
@@ -129,6 +155,9 @@ async function main() {
   const meanLatencyMs = Math.round(results.reduce((s, r) => s + r.totalLatencyMs, 0) / total);
   const meanInTok = Math.round(results.reduce((s, r) => s + r.inputTokensEst, 0) / total);
   const meanOutTok = Math.round(results.reduce((s, r) => s + r.outputTokensEst, 0) / total);
+  const pass1CI = wilson95CI(pass1Count, total);
+  const passKCI = wilson95CI(passKCount, total);
+  const tel = telemetry.summarize();
 
   const summary = {
     provider,
@@ -137,12 +166,15 @@ async function main() {
     casesTested: total,
     schemaValidRate: schemaCount / total,
     passAt1: pass1Count / total,
+    passAt1CI95: pass1CI,
     passAtK: passKCount / total,
+    passAtKCI95: passKCI,
     selfRepairedCases: repairedCount,
     meanAttempts: Number(meanAttempts.toFixed(2)),
     meanLatencyMs,
     meanInputTokensEst: meanInTok,
     meanOutputTokensEst: meanOutTok,
+    telemetry: tel,
     results,
   };
 
@@ -155,11 +187,19 @@ async function main() {
   console.log(`Provider:           ${provider} (${modelName || 'unknown'})`);
   console.log(`Cases tested:       ${total}`);
   console.log(`Schema-valid @1:    ${schemaCount}/${total} (${pct(schemaCount, total)})`);
-  console.log(`Verified pass@1:    ${pass1Count}/${total} (${pct(pass1Count, total)})`);
-  console.log(`Verified pass@${maxAttempts}:    ${passKCount}/${total} (${pct(passKCount, total)})  [+${repairedCount} self-repaired]`);
+  console.log(
+    `Verified pass@1:    ${pass1Count}/${total} (${pct(pass1Count, total)})  [95% CI: ${(pass1CI.low * 100).toFixed(1)}%–${(pass1CI.high * 100).toFixed(1)}%]`
+  );
+  console.log(
+    `Verified pass@${maxAttempts}:    ${passKCount}/${total} (${pct(passKCount, total)})  [95% CI: ${(passKCI.low * 100).toFixed(1)}%–${(passKCI.high * 100).toFixed(1)}%]  [+${repairedCount} self-repaired]`
+  );
   console.log(`Mean attempts:      ${meanAttempts.toFixed(2)} / case`);
-  console.log(`Mean total latency: ${meanLatencyMs} ms/case`);
+  console.log(
+    `Latency (per call): p50=${tel.latencyMs.p50}ms  p95=${tel.latencyMs.p95}ms  p99=${tel.latencyMs.p99}ms  mean=${tel.latencyMs.mean}ms`
+  );
   console.log(`Est. tokens/case:   ${meanInTok} in / ${meanOutTok} out`);
+  console.log(`Est. cost (total):  $${tel.costUsd.total.toFixed(6)} ($${tel.costUsd.meanPerCall.toFixed(6)}/call)`);
+  console.log(`Models used:        ${JSON.stringify(tel.byModel)}`);
   console.log('');
   for (const r of results) {
     const tag = r.passAtK ? `PASS@${r.passedAtAttempt}` : 'FAIL  ';

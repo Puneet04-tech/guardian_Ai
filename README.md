@@ -1,14 +1,27 @@
 # GuardianAI
 
-**An AI security review workspace for GitHub repositories.** GuardianAI scans a
-repository for OWASP Top 10 issues, secrets, dependency risks and code-quality
-problems. It proposes patches, previews edits before anything is written, and
-can open a GitHub pull request with the fix. All analysis runs in a
-deterministic local engine first; a language model adds deeper review and
-patch generation when a key is configured.
+**Problem:** LLM-generated security patches cannot be trusted blindly — models
+hallucinate file paths, truncate code, break syntax, and re-introduce the exact
+vulnerability they were asked to fix.
+
+**Approach:** GuardianAI puts the LLM *inside* a verified engineering loop:
+deterministic OWASP/CWE rules + TypeScript AST taint analysis + local TF-IDF RAG
+grounding + Zod schema validation + structural safety guards + **closed-loop
+self-repair** (feeding AST syntax errors and re-scan findings back to the model)
+with automatic 3-model 429 failover and full latency/cost observability.
+
+**Result:** On a live 16-case Groq benchmark, single-shot **`pass@1` is 14/16
+(87.5%)** and closed-loop self-repair **`pass@3` reaches 16/16 (100.0%)** at
+**1.13 mean attempts**, **p50 = 814 ms**, **p95 = 2000 ms**, and
+**~$0.00009/call** — with **100% Recall@3 (MRR 0.958)** on the local RAG index
+and **26,882 LOC/sec** deterministic scan throughput. See
+[RESULTS.md](RESULTS.md) for exact commands and Wilson 95% confidence intervals,
+and [docs/engineering-stories.md](docs/engineering-stories.md) for STAR-format
+debugging write-ups.
 
 Built for the GenAI Hackathon Mumbai 2025 (CyberSecurity track) by team
-AI Security Force, and used as a portfolio project.
+AI Security Force, and expanded into a production-structured Applied AI
+engineering project.
 
 ---
 

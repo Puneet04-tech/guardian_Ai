@@ -1,5 +1,10 @@
 import express from 'express';
 import { describeLlmError, generateText, llmLabel } from './llm.ts';
+import { SecurityRagIndex } from '../engine/rag.ts';
+import { TelemetryCollector } from './telemetry.ts';
+
+const ragIndex = new SecurityRagIndex();
+export const apiTelemetry = new TelemetryCollector();
 
 /**
  * Server-side proxy for the two third-party services the SPA needs.
@@ -84,12 +89,35 @@ export function registerAiProxy(app: express.Express, options: AiProxyOptions) {
       return res.status(413).json({ error: 'PROMPT_TOO_LARGE', message: 'Prompt exceeds the 400k character limit.' });
     }
 
+    const ragContext = body.rag === true ? ragIndex.formatContext(combined, 3, 1400) : '';
+    const finalPrompt = ragContext
+      ? `RELEVANT SECURITY RULES (RAG):\n${ragContext}\n\n${combined}`
+      : combined;
+
+    const t0 = performance.now();
     try {
-      const result = await generateText({ prompt: combined, jsonMode, temperature, maxOutputTokens });
+      const result = await generateText({ prompt: finalPrompt, jsonMode, temperature, maxOutputTokens });
+      apiTelemetry.record({
+        provider: result.provider,
+        model: result.model,
+        latencyMs: Math.round(performance.now() - t0),
+        inputTokens: Math.ceil(finalPrompt.length / 4),
+        outputTokens: Math.ceil(result.text.length / 4),
+        status: 'ok',
+      });
       return res.json({ text: result.text, model: result.model, provider: result.provider });
     } catch (err: any) {
       const described = describeLlmError(err);
       const status = STATUS_BY_CODE[described.code] || described.status || 502;
+      apiTelemetry.record({
+        provider: llmLabel(),
+        model: 'unknown',
+        latencyMs: Math.round(performance.now() - t0),
+        inputTokens: Math.ceil(finalPrompt.length / 4),
+        outputTokens: 0,
+        status: 'error',
+        errorCode: described.code,
+      });
       console.warn(`[ai-proxy] model call failed: ${described.code} (${llmLabel()})`);
       return res.status(status).json({
         error: CLIENT_CODE[described.code] || described.code,
@@ -98,6 +126,20 @@ export function registerAiProxy(app: express.Express, options: AiProxyOptions) {
         message: described.message,
       });
     }
+  });
+
+  app.post('/rag', (req, res) => {
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    const topK = Math.max(1, Math.min(Number(req.body?.topK) || 3, 10));
+    if (!query) {
+      return res.status(400).json({ error: 'BAD_REQUEST', message: 'A query string is required.' });
+    }
+    const hits = ragIndex.retrieve(query, topK);
+    return res.json({ query, indexedDocs: ragIndex.size, hits });
+  });
+
+  app.get('/telemetry', (_req, res) => {
+    return res.json(apiTelemetry.summarize());
   });
 
   async function forwardToGitHub(

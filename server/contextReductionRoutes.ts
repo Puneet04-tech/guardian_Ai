@@ -4,7 +4,9 @@
  */
 
 import express from 'express';
-import { callGeminiWithContextReduction, EnhancedAnalysisRequest } from './enhancedGeminiServer';
+import { callGeminiWithContextReduction, EnhancedAnalysisRequest } from './enhancedGeminiServer.ts';
+import { ContextReductionEngine, CodeContext, CodeFile } from './contextReduction.ts';
+import { RocketChatAnalyzer, RocketChatAnalysisResult } from './rocketChatAnalyzer.ts';
 
 export function registerContextReductionRoutes(app: express.Application): void {
   
@@ -12,8 +14,12 @@ export function registerContextReductionRoutes(app: express.Application): void {
    * Enhanced analysis endpoint with context reduction
    * POST /api/analyze-enhanced
    */
-  app.post('/api/analyze-enhanced', async (req, res) => {
+  app.post('/analyze-enhanced', async (req, res) => {
     try {
+      if (!req.body || !req.body.repoUrl) {
+        return res.status(400).json({ success: false, error: 'repoUrl is required', timestamp: new Date().toISOString() });
+      }
+
       const request: EnhancedAnalysisRequest = {
         repoUrl: req.body.repoUrl,
         query: req.body.query || 'security analysis',
@@ -47,7 +53,7 @@ export function registerContextReductionRoutes(app: express.Application): void {
    * Rocket.Chat specific analysis endpoint
    * POST /api/analyze-rocketchat
    */
-  app.post('/api/analyze-rocketchat', async (req, res) => {
+  app.post('/analyze-rocketchat', async (req, res) => {
     try {
       const request: EnhancedAnalysisRequest = {
         repoUrl: req.body.repoUrl || 'https://github.com/RocketChat/Rocket.Chat',
@@ -82,8 +88,12 @@ export function registerContextReductionRoutes(app: express.Application): void {
    * Context reduction comparison endpoint
    * POST /api/compare-context-reduction
    */
-  app.post('/api/compare-context-reduction', async (req, res) => {
+  app.post('/compare-context-reduction', async (req, res) => {
     try {
+      if (!req.body || !req.body.repoUrl) {
+        return res.status(400).json({ success: false, error: 'repoUrl is required', timestamp: new Date().toISOString() });
+      }
+
       const { repoUrl, query = 'security analysis' } = req.body;
       
       console.log(`🔍 Starting context reduction comparison for: ${repoUrl}`);
@@ -154,7 +164,7 @@ export function registerContextReductionRoutes(app: express.Application): void {
    * Token usage analytics endpoint
    * GET /api/token-analytics
    */
-  app.get('/api/token-analytics', (req, res) => {
+  app.get('/token-analytics', (req, res) => {
     try {
       const analytics = {
         freeTierLimits: {
@@ -202,7 +212,7 @@ export function registerContextReductionRoutes(app: express.Application): void {
    * Context reduction configuration endpoint
    * POST /api/configure-context-reduction
    */
-  app.post('/api/configure-context-reduction', (req, res) => {
+  app.post('/configure-context-reduction', (req, res) => {
     try {
       const config = {
         maxTokens: req.body.maxTokens || 80000,

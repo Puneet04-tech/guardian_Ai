@@ -17,7 +17,10 @@
       ],
       "createdAt": "2025-12-24T09:42:27.432Z",
       "source": "demo",
-      "demoFallback": true
+      "demoFallback": true,
+      "signature": "a8468abd6b1f2cd3d55ad7971af312002b781d578c0a5eadc0a547a22abac6b1",
+      "signedAt": "2026-11-30T17:12:25.641Z",
+      "signer": "guardianai-server"
     },
     {
       "id": "patch-1766585340546-1016",
@@ -291,6 +294,133 @@
       "source": "pr",
       "demoFallback": false,
       "prUrl": "https://github.com/Puneet04-tech/nlp_emotion_detection_project/pull/4"
+    },
+    {
+      "id": "patch-1778870219727-228",
+      "repoUrl": "https://github.com/Puneet04-tech/micro",
+      "patches": [
+        {
+          "path": "app.js",
+          "updatedContent": "const express = require('express');\nconst bodyParser = require('body-parser');\nconst app = express();\nconst port = 3000;\n\napp.use(bodyParser.json());\napp.use(bodyParser.urlencoded({ extended: true }));\n\n// Helper function to escape HTML entities to prevent XSS\nfunction escapeHtml(text) {\n  if (typeof text !== 'string') {\n    return text; // Return non-string values as is\n  }\n  var map = {\n    '&': '&amp;',\n    '<': '&lt;',\n    '>': '&gt;',\n    '\"': '&quot;',\n    \"'\": '&#039;'\n  };\n  return text.replace(/[&<>\"']/g, function(m) { return map[m]; });\n}\n\napp.post('/message', (req, res) => {\n    const message = req.body.message; // Line 10\n    console.log(`Received message: ${message}`);\n    const sanitizedMessage = escapeHtml(message); // Sanitize the message before sending it back\n    res.send(`Message received: ${sanitizedMessage}`); // Use the sanitized message\n});\n\napp.get('/', (req, res) => {\n    res.send('Welcome to the Microservice!');\n});\n\napp.listen(port, () => {\n    console.log(`Microservice listening at http://localhost:${port}`);\n});\n",
+          "summary": "Sanitized user-provided message to prevent XSS vulnerabilities by escaping HTML entities before reflection."
+        }
+      ],
+      "createdAt": "2026-05-15T18:36:59.727Z",
+      "source": "manual-scan",
+      "demoFallback": false
+    },
+    {
+      "id": "patch-1778871873508-5556",
+      "repoUrl": " https://github.com/Puneet04-tech/micro",
+      "patches": [
+        {
+          "path": "src/App.jsx",
+          "updatedContent": "import { useState } from 'react'\nimport reactLogo from './assets/react.svg'\nimport viteLogo from '/vite.svg'\nimport './App.css'\n\nfunction App() {\n  const [count, setCount] = useState(0)\n\n  return (\n    <>\n      <div>\n        <a href=\"https://vitejs.dev\" target=\"_blank\">\n          <img src={viteLogo} className=\"logo\" alt=\"Vite logo\" />\n        </a>\n        <a href=\"https://react.dev\" target=\"_blank\">\n          <img src={reactLogo} className=\"logo react\" alt=\"React logo\" />\n        </a>\n      </div>\n      <h1>Vite + React</h1>\n      <div className=\"card\">\n        <button onClick={() => setCount((count) => count + 1)}>\n          count is {count}\n        </button>\n        <p>\n          Edit <code>src/App.jsx</code> and save to test HMR\n        </p>\n      </div>\n      <p className=\"read-the-docs\">\n        Click on the Vite and React logos to learn more\n      </p>\n    </>\n  )\n}\n\nexport default App\n",
+          "summary": "Fixed incomplete `export default` statement by adding the `App` component name."
+        }
+      ],
+      "createdAt": "2026-05-15T19:04:33.508Z",
+      "source": "manual-scan",
+      "demoFallback": false
+    },
+    {
+      "id": "patch-1778872448191-7582",
+      "repoUrl": "https://github.com/Puneet04-tech/micro",
+      "patches": [
+        {
+          "path": "src/App.jsx",
+          "updatedContent": "import { useState } from 'react'\nimport reactLogo from './assets/react.svg'\nimport viteLogo from '/vite.svg'\nimport './App.css'\n\nfunction App() {\n  const [count, setCount] = useState(0)\n\n  return (\n    <>\n      <div>\n        <a href=\"https://vitejs.dev\" target=\"_blank\">\n          <img src={viteLogo} className=\"logo\" alt=\"Vite logo\" />\n        </a>\n        <a href=\"https://react.dev\" target=\"_blank\">\n          <img src={reactLogo} className=\"logo react\" alt=\"React logo\" />\n        </a>\n      </div>\n      <h1>Vite + React</h1>\n      <div className=\"card\">\n        <button onClick={() => setCount((count) => count + 1)}>\n          count is {count}\n        </button>\n        <p>\n          Edit <code>src/App.jsx</code> and save to test HMR\n        </p>\n      </div>\n      <p className=\"read-the-docs\">\n        Click on the Vite and React logos to learn more\n      </p>\n    </>\n  )\n}\n\nexport default App;",
+          "summary": "Fixed incomplete `export default` statement by adding the component name `App` to ensure proper export and prevent compilation errors. This resolves the `bug-app-jsx-export` finding."
+        }
+      ],
+      "createdAt": "2026-05-15T19:14:08.191Z",
+      "source": "manual-scan",
+      "demoFallback": false
+    },
+    {
+      "id": "patch-1779011305190-9012",
+      "repoUrl": "https://github.com/Puneet04-tech/gym",
+      "patches": [
+        {
+          "path": "functions/.runtimeconfig.json",
+          "updatedContent": "{\n  \"admin\": {\n    \"email\": \"admin@example.com\"\n  }\n}",
+          "summary": "Removed hardcoded password from `functions/.runtimeconfig.json`. Storing sensitive credentials directly in configuration files, especially those that might be deployed or committed to version control, poses a critical security risk. For Firebase Cloud Functions, secrets should be managed using `firebase functions:secrets:set` or environment variables, not hardcoded in `.runtimeconfig.json`."
+        }
+      ],
+      "createdAt": "2026-05-17T09:48:25.190Z",
+      "source": "manual-scan",
+      "demoFallback": false
+    },
+    {
+      "id": "patch-1796056131845-6771",
+      "repoUrl": "https://github.com/example/repo",
+      "patches": [
+        {
+          "path": "README.md",
+          "updatedContent": "# Demo Fix\n\nThis is a demo edit for https://github.com/example/repo since the Gemini API quota was exceeded or for testing purposes.\n\n- Note: Replace this with a real fix once the AI quota is available.",
+          "summary": "Demo README update because Gemini quota exceeded (simulated edit)"
+        },
+        {
+          "path": "src/demo-security-fix.js",
+          "updatedContent": "// Demo security fix - placeholder\n// Replace with AI generated fix when quota allows\nmodule.exports = { fixed: true };",
+          "summary": "Demo placeholder fix"
+        }
+      ],
+      "createdAt": "2026-11-30T16:28:51.845Z",
+      "source": "demo",
+      "demoFallback": true
+    },
+    {
+      "id": "patch-1796058742734-1556",
+      "repoUrl": "https://github.com/octocat/Hello-World",
+      "patches": [
+        {
+          "path": "README.md",
+          "updatedContent": "# Demo Fix\n\nThis is a demo edit for https://github.com/octocat/Hello-World since the Gemini API quota was exceeded or for testing purposes.\n\n- Note: Replace this with a real fix once the AI quota is available.",
+          "summary": "Demo README update because Gemini quota exceeded (simulated edit)"
+        },
+        {
+          "path": "src/demo-security-fix.js",
+          "updatedContent": "// Demo security fix - placeholder\n// Replace with AI generated fix when quota allows\nmodule.exports = { fixed: true };",
+          "summary": "Demo placeholder fix"
+        }
+      ],
+      "createdAt": "2026-11-30T17:12:22.735Z",
+      "source": "demo",
+      "demoFallback": true
+    },
+    {
+      "id": "patch-1796058745581-1558",
+      "repoUrl": "https://github.com/octocat/Hello-World",
+      "patches": [
+        {
+          "path": "README.md",
+          "updatedContent": "# hi\n",
+          "summary": "smoke test"
+        }
+      ],
+      "createdAt": "2026-11-30T17:12:25.581Z",
+      "source": "dry-run",
+      "demoFallback": false
+    },
+    {
+      "id": "patch-1796059181617-1210",
+      "repoUrl": "unknown",
+      "patches": [
+        {
+          "path": "README.md",
+          "updatedContent": "# Demo Fix\n\nThis is a demo edit for your repo since the Gemini API quota was exceeded or for testing purposes.\n\n- Note: Replace this with a real fix once the AI quota is available.",
+          "summary": "Demo README update because Gemini quota exceeded (simulated edit)"
+        },
+        {
+          "path": "src/demo-security-fix.js",
+          "updatedContent": "// Demo security fix - placeholder\n// Replace with AI generated fix when quota allows\nmodule.exports = { fixed: true };",
+          "summary": "Demo placeholder fix"
+        }
+      ],
+      "createdAt": "2026-11-30T17:19:41.617Z",
+      "source": "demo",
+      "demoFallback": true
     }
   ]
 }

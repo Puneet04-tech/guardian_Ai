@@ -1,22 +1,13 @@
-import { GoogleGenAI } from "@google/genai";
 import fetch from 'node-fetch';
+import { generateText, groqTpm } from './llm.ts';
+import { parsePatchResponse, verifyEdits } from './patchGuard.ts';
+import { planContext } from './repoAudit.ts';
 import { exec as _exec } from 'child_process';
 import { promisify } from 'util';
 
 const exec = promisify(_exec);
 
-let genAI: any = null;
 console.log('Loaded geminiServer module');
-
-// Lazily initialize GoogleGenAI so server can load .env.local before we read env vars
-const ensureGenAI = () => {
-  const key = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
-  if (!key) return null;
-  if (!genAI) {
-    genAI = new GoogleGenAI({ apiKey: key });
-  }
-  return genAI;
-};
 
 const USE_GEMINI_CLI = (process.env.USE_GEMINI_CLI === 'true' || process.env.VITE_USE_GEMINI_CLI === 'true');
 const GCLOUD_PROJECT = process.env.VITE_VERTEX_PROJECT_ID || process.env.VITE_GCLOUD_PROJECT || process.env.GCLOUD_PROJECT || '';
@@ -33,7 +24,6 @@ async function callGeminiCli(systemPrompt: string, userPrompt: string, jsonMode:
     [`gcloud`, `ai`, `models`, `predict`, `--model=gemini-2.5-flash`, `--region=${GCLOUD_LOCATION}`, GCLOUD_PROJECT ? `--project=${GCLOUD_PROJECT}` : '', `--json-request=${payload}`, `--format=json`],
     // gcloud alpha ai models predict (alpha/beta may expose the same command)
     [`gcloud`, `alpha`, `ai`, `models`, `predict`, `--model=gemini-2.5-flash`, `--region=${GCLOUD_LOCATION}`, GCLOUD_PROJECT ? `--project=${GCLOUD_PROJECT}` : '', `--json-request=${payload}`, `--format=json`],
-    // gcloud ai generate-text --model=gemini-2.5-flash --input='...' --location=... --project=...
     [`gcloud`, `ai`, `generate-text`, `--model=gemini-2.5-flash`, `--location=${GCLOUD_LOCATION}`, GCLOUD_PROJECT ? `--project=${GCLOUD_PROJECT}` : '', `--input=${JSON.stringify(finalPrompt)}`, `--format=json`]
   ];
 
@@ -90,24 +80,29 @@ const callGeminiServer = async (systemPrompt: string, userPrompt: string, jsonMo
     }
   }
 
-  const client = ensureGenAI();
-  if (!client) throw new Error('GEMINI_MISSING');
-  const prompt = `${systemPrompt}\n\n${userPrompt}`;
-  const finalPrompt = jsonMode ? `${prompt}\n\nIMPORTANT: Respond with ONLY valid JSON. No additional text or markdown.` : prompt;
-  const response = await client.models.generateContent({ model: 'gemini-2.5-flash', contents: finalPrompt, config: { temperature: 0.2, maxOutputTokens: 8192 } });
-  return response.text || '';
+  // Groq answers when GROQ_API_KEY is set, Gemini otherwise (see server/llm.ts).
+  const result = await generateText({
+    systemPrompt,
+    userPrompt,
+    jsonMode,
+    temperature: 0.2,
+    maxOutputTokens: 16384,
+  });
+  return result.text || '';
 };
+
+const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 const fetchText = async (baseUrl: string, path: string, headers: any) => {
   try {
-    const res = await fetch(`${baseUrl}/contents/${path}`, { headers });
+    const res = await fetch(`${baseUrl}/contents/${encodePath(path)}`, { headers });
     if (!res.ok) return '';
-    const data = await res.json();
+    const data: any = await res.json();
     return Buffer.from(data.content, 'base64').toString('utf8');
   } catch (e) { return ''; }
 };
 
-const fetchGitHubContextServer = async (repoUrl: string, githubToken?: string) => {
+const fetchGitHubContextServer = async (repoUrl: string, githubToken?: string, priorityPaths: string[] = []) => {
   const match = repoUrl.match(/github\.com\/([^\/]+)\/([^\/]+)/);
   if (!match) throw new Error('Invalid GitHub URL');
   const owner = match[1];
@@ -124,33 +119,111 @@ const fetchGitHubContextServer = async (repoUrl: string, githubToken?: string) =
   try {
     let treeRes = await fetch(`${baseUrl}/git/trees/main?recursive=1`, { headers });
     if (!treeRes.ok) treeRes = await fetch(`${baseUrl}/git/trees/master?recursive=1`, { headers });
-    const data = await treeRes.json();
+    const data: any = await treeRes.json();
     if (data && data.tree) fileList = data.tree.filter((i: any) => i.type === 'blob').map((i: any) => i.path);
   } catch (e) { }
 
   const criticalFiles: { path: string, content: string }[] = [];
-  const candidates = fileList.slice(0, 50);
+  // Every file that is sent to the model is stored here in full. A patch may
+  // only touch one of these paths, so the model can never invent a path and the
+  // original content is available for the size check.
+  const originals = new Map<string, string>();
+
+  const wanted = [...new Set(priorityPaths.map((p) => String(p || '').replace(/^[./]+/, '')))]
+    .filter((p) => p && !p.includes('..'))
+    .slice(0, MAX_CONTEXT_FILES);
+  const fallback = fileList
+    .filter((p) => /\.(ts|tsx|js|jsx|mjs|cjs|py|go|java|rb|php|cs|kt)$/i.test(p))
+    .slice(0, MAX_CONTEXT_FILES);
+  const candidates = wanted.length > 0 ? wanted : fallback;
+
   for (const p of candidates) {
     const content = await fetchText(baseUrl, p, headers);
-    if (content) criticalFiles.push({ path: p, content: content.substring(0, 3500) });
+    if (!content) continue;
+    if (content.length > MAX_FILE_CHARS) {
+      console.warn(`[geminiServer] ${p} is ${content.length} chars; too large to send, skipped.`);
+      continue;
+    }
+    criticalFiles.push({ path: p, content });
   }
 
-  return { readme, packageJson, structure: fileList.join('\n'), recentCommits: [], criticalFiles };
+  // Fit the prompt into the model window: files with findings first, then the
+  // rest, until the character budget is reached. On the Groq free plan the
+  // minute cap is 8k tokens, so the patch answer keeps room to itself.
+  const { plan, budget } = planForProvider(criticalFiles, wanted);
+  console.log(`[geminiServer] context budget ${budget} chars, ${criticalFiles.length} file(s) read.`);
+  if (plan.dropped.length > 0) {
+    console.warn(`[geminiServer] prompt budget dropped ${plan.dropped.length} file(s): ${plan.dropped.slice(0, 4).join(', ')}`);
+  }
+  const selected = plan.selected;
+  selected.forEach((file) => originals.set(file.path, file.content));
+
+  return { readme, packageJson, structure: fileList.join('\n'), recentCommits: [], criticalFiles: selected, originals };
+};
+
+const MAX_CONTEXT_FILES = 12;
+const MAX_FILE_CHARS = 120_000;
+
+/**
+ * Character budget for one patch prompt. Output needs room for a whole file or
+ * two, so the input is capped by the plan's token budget, not by the context
+ * window alone.
+ */
+export const planForProvider = (files: { path: string; content: string }[], wanted: string[]) => {
+  const tpm = groqTpm();
+  const reserveForAnswer = 3000;
+  const budget = Math.max(6000, Math.min(240_000, (tpm - reserveForAnswer) * 4));
+  return { plan: planContext(files, wanted, budget), budget };
 };
 
 export const generateFixPatchServer = async (repoUrl: string, findings: any[], githubToken?: string) => {
-  const context = await fetchGitHubContextServer(repoUrl, githubToken);
-  const systemPrompt = `You are CodeFixer, an AI assistant that returns ONLY valid JSON. For each issue described in the user prompt, modify the relevant file content and return an array of objects {"path":"path/to/file","updatedContent":"<full file content after fix>", "summary":"short description of change"}. Do NOT include any other text.`;
-  const filesBlock = context.criticalFiles.map(f => `FILE: ${f.path}\n---\n${f.content}`).join('\n\n');
-  const userPrompt = `REPO: ${repoUrl}\n\nISSUES:\n${JSON.stringify(findings, null, 2).substring(0, 6000)}\n\nFILES:\n${filesBlock.substring(0, 12000)}\n\nFor each issue, return the complete updated file content (not a diff).`;
+  const priorityPaths = findings.map(f => f.file).filter(Boolean);
+  console.log(`[geminiServer] Fetching context for ${repoUrl} with priority paths:`, priorityPaths);
+  const context = await fetchGitHubContextServer(repoUrl, githubToken, priorityPaths);
+  console.log(`[geminiServer] Fetched ${context.criticalFiles.length} files for context.`);
+  if (context.criticalFiles.length === 0) {
+    // Without real file content the model can only invent paths, and every edit
+    // would be rejected by the guard. Stop here with an actionable message.
+    throw new Error('No source file could be read from this repository. Check GITHUB_TOKEN and the repository path.');
+  }
+  const systemPrompt = `You are CodeFixer, an expert AI security engineer. 
+Your task is to analyze the provided source code and fix the specific security vulnerabilities or bugs listed in the "ISSUES" section.
+
+CRITICAL INSTRUCTIONS:
+1. PRESERVE THE ORIGINAL CODE: You MUST keep all existing logic, structure, and imports of the file except where a change is strictly required to fix the issue.
+2. NO BOILERPLATE: Do NOT replace the file content with generic templates or boilerplate code.
+3. SPECIFICITY: Only modify the lines of code that are directly related to the reported findings.
+4. FORMAT: Return ONLY a valid JSON array of objects: [{"path": "string", "updatedContent": "string", "summary": "string"}].
+5. NO TRUNCATION: Return the COMPLETE file content for each file you modify, not a fragment or a diff.
+6. ONLY THE FILES ABOVE: Use the exact paths that are listed in SOURCE FILES CONTEXT. Do not add files.
+7. UNCERTAIN: If you cannot return the complete file, leave that file out of the array. Never guess.`;
+
+  const filesBlock = context.criticalFiles.map(f => `FILE: ${f.path}\nORIGINAL CONTENT:\n${f.content}`).join('\n\n');
+  const userPrompt = `REPOSITORY: ${repoUrl}
+  
+REPORTED FINDINGS (JSON):
+${JSON.stringify(findings, null, 2)}
+
+SOURCE FILES CONTEXT:
+${filesBlock}
+
+TASK:
+For each finding that applies to the files above, provide a fix. If a finding is not relevant or you cannot fix it, do not include that file in your response.
+Return the updated content for each file as a single JSON array.`;
+  console.log(`[geminiServer] Calling AI with prompt length: ${userPrompt.length}`);
   const jsonText = await callGeminiServer(systemPrompt, userPrompt, true);
-  let clean = jsonText.trim().replace(/^```json\s*/g, '').replace(/^```\s*/g, '').replace(/```\s*$/g, '').trim();
-  const jsonStart = clean.indexOf('[');
-  const jsonEnd = clean.lastIndexOf(']');
-  if (jsonStart !== -1 && jsonEnd !== -1) clean = clean.substring(jsonStart, jsonEnd + 1);
-  const parsed = JSON.parse(clean);
-  const edits = parsed.map((p: any) => ({ path: p.path, updatedContent: p.updatedContent || p.content || '', summary: p.summary || '' })).filter((e: any) => e.path && e.updatedContent);
-  return edits;
+  console.log(`[geminiServer] AI Response received (length: ${jsonText.length})`);
+
+  const proposed = parsePatchResponse(jsonText);
+  const { verified, rejected, reports } = verifyEdits(proposed, context.originals);
+  if (rejected.length > 0) {
+    console.warn('[geminiServer] rejected edits:', rejected.map((r) => `${r.path}: ${r.reason}`).join(' | '));
+  }
+  const totalResolved = reports.reduce((sum, r) => sum + r.resolved.length, 0);
+  console.log(
+    `[geminiServer] ${verified.length} of ${proposed.length} proposed edit(s) passed guards & closed-loop verification (${totalResolved} finding(s) resolved).`
+  );
+  return verified;
 };
 
 export default { generateFixPatchServer };

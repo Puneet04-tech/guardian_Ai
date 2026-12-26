@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { countLabel } from '../lib/format';
 
 const AutoscanManager: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const [repos, setRepos] = useState<string[]>([]);
@@ -54,42 +55,42 @@ const AutoscanManager: React.FC<{ open: boolean; onClose: () => void }> = ({ ope
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-6">
-      <div className="bg-[#0b1220] rounded-xl shadow-2xl max-w-4xl w-full p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h4 className="text-lg font-bold">Autoscan Manager</h4>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">Close</button>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4">
+      <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-t-[12px] border border-line-2 bg-surface p-4 shadow-2xl sm:rounded-[12px] sm:p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h4 className="text-sm font-semibold text-white">Autoscan manager</h4>
+          <button onClick={onClose} className="btn btn-quiet">Close</button>
         </div>
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <h5 className="font-semibold mb-2">Managed Repositories</h5>
+            <h5 className="mono-label mb-2">managed repositories</h5>
             <div className="space-y-2 mb-3">
               {repos.map((r, i) => (
-                <div key={i} className="flex items-center justify-between bg-[#07121a] p-2 rounded">
-                  <div className="text-sm text-slate-200 truncate">{r}</div>
-                  <button onClick={() => { const next = repos.filter(x => x !== r); saveRepos(next); }} className="text-red-400 text-sm">Remove</button>
+                <div key={i} className="flex items-center justify-between gap-2 rounded-[6px] border border-line bg-canvas px-2 py-1.5">
+                  <div className="truncate font-mono text-[11px] text-slate-300">{r}</div>
+                  <button onClick={() => { const next = repos.filter(x => x !== r); saveRepos(next); }} className="btn btn-quiet h-7 shrink-0">Remove</button>
                 </div>
               ))}
             </div>
             <div className="flex gap-2">
-              <input value={newRepo} onChange={e => setNewRepo(e.target.value)} placeholder="https://github.com/owner/repo" className="flex-1 px-3 py-2 bg-[#07121a] rounded" />
-              <button onClick={() => { if (!newRepo) return; const next = [...repos, newRepo]; saveRepos(next); setNewRepo(''); }} className="bg-blue-600 px-3 py-2 rounded">Add</button>
+              <input value={newRepo} onChange={e => setNewRepo(e.target.value)} placeholder="https://github.com/owner/repo" className="field flex-1 font-mono text-xs" />
+              <button onClick={() => { if (!newRepo) return; const next = [...repos, newRepo]; saveRepos(next); setNewRepo(''); }} className="btn shrink-0">Add</button>
             </div>
           </div>
           <div>
-            <h5 className="font-semibold mb-2">Pending Proposals</h5>
+            <h5 className="mono-label mb-2">pending proposals</h5>
             <div className="space-y-2 max-h-64 overflow-auto">
-              {proposals.length === 0 && <div className="text-slate-400">No proposals</div>}
+              {proposals.length === 0 && <div className="text-xs text-ink-3">No proposals</div>}
               {proposals.map(p => (
-                <div key={p.id} className="bg-[#07121a] p-3 rounded">
+                <div key={p.id} className="rounded-[8px] border border-line bg-canvas p-3">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
-                      <div className="text-sm text-slate-200 font-semibold">{p.repoUrl}</div>
+                      <div className="text-sm font-semibold text-ink-1">{p.repoUrl}</div>
                       <div className="text-xs text-slate-400">{new Date(p.createdAt).toLocaleString()}</div>
-                      <div className="mt-2 text-xs text-slate-300">{p.patches?.length || 0} file(s) proposed</div>
+                      <div className="mt-2 text-xs text-ink-2">{countLabel(p.patches?.length || 0, 'file')} proposed</div>
                     </div>
                     <div className="flex flex-col gap-2">
-                      <button onClick={() => approve(p.id)} disabled={loading} className="bg-emerald-600 px-3 py-1 rounded text-sm">Approve</button>
+                      <button onClick={() => approve(p.id)} disabled={loading} className="btn btn-primary h-7">Approve</button>
                     </div>
                   </div>
                 </div>

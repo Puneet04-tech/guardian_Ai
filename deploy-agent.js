@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 
 /**
- * SecureAgent - ADK Integration Script
- * Deploys autonomous security agent to Google Vertex AI
+ * GuardianAI - Google Cloud setup script
+ * Enables GCP APIs, stores secrets in Secret Manager, deploys the scanner
+ * Cloud Function and creates a Cloud Scheduler job.
+ * It does NOT create a Vertex AI agent or endpoint (Gemini calls run through
+ * the app server; Vertex AI mode is opt-in via LLM_PROVIDER=vertex).
  * 
  * Usage: node deploy-agent.js
  * 
  * Prerequisites:
- * 1. (Optional) gcloud CLI installed and authenticated — required only if you want to use the CLI-based Gemini path
- * 2. Vertex AI API enabled in GCP project
- * 3. Environment variables set in .env.local
+ * 1. gcloud CLI installed and authenticated
+ * 2. VITE_VERTEX_PROJECT_ID set in .env.local
+ * 3. GITHUB_TOKEN and/or GEMINI_API_KEY in .env.local
  */
 
-import { exec } from 'child_process';
+import { exec, spawn } from 'child_process';
 import { promisify } from 'util';
 import dotenv from 'dotenv';
 import fs from 'fs';
@@ -20,9 +23,61 @@ import fs from 'fs';
 const execAsync = promisify(exec);
 dotenv.config({ path: '.env.local' });
 
+// Pipe a secret value through stdin so the token never appears on the command line
+// (shell history, process listings and CI logs all capture arguments).
+function gcloudWithStdin(args, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('gcloud', args, { shell: process.platform === 'win32' });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error(stderr.trim() || `gcloud exited with code ${code}`));
+    });
+    child.stdin.end(input);
+  });
+}
+
+// Create or update a Secret Manager secret and grant the Cloud Functions runtime
+// service account read access. Returns the secret name, or null when unset.
+async function ensureSecret(name, value) {
+  if (!value) {
+    log(`   ⚠️  ${name} is not set in .env.local; skipping Secret Manager`, 'yellow');
+    return null;
+  }
+  try {
+    await execAsync(`gcloud secrets describe ${name} --project=${PROJECT_ID}`);
+    log(`   🔑 Secret ${name} already exists`, 'green');
+  } catch {
+    await execAsync(`gcloud secrets create ${name} --replication-policy=automatic --project=${PROJECT_ID}`);
+    log(`   🔑 Secret ${name} created`, 'green');
+  }
+  await gcloudWithStdin(
+    ['secrets', 'versions', 'add', name, '--data-file=-', `--project=${PROJECT_ID}`],
+    value
+  );
+  const serviceAccount = `${PROJECT_ID}-compute@developer.gserviceaccount.com`;
+  try {
+    await execAsync(
+      `gcloud secrets add-iam-policy-binding ${name} ` +
+      `--member=serviceAccount:${serviceAccount} ` +
+      `--role=roles/secretmanager.secretAccessor --project=${PROJECT_ID}`
+    );
+    log(`   🔑 ${serviceAccount} can read ${name}`, 'green');
+  } catch (error) {
+    log(`   ⚠️  Could not grant ${serviceAccount} access to ${name}: ${error.message}`, 'yellow');
+  }
+  return name;
+}
+
 const PROJECT_ID = process.env.VITE_VERTEX_PROJECT_ID;
 const LOCATION = process.env.VITE_VERTEX_LOCATION || 'us-central1';
 const AGENT_NAME = 'secureagent-scanner';
+let functionDeployed = false;
+let functionUrl = '';
 
 // Color codes for terminal output
 const colors = {
@@ -92,7 +147,7 @@ async function enableAPIs() {
 }
 
 async function deployAgent() {
-  log('\n🚀 Deploying SecureAgent to Vertex AI...', 'cyan');
+  log('\nSetting up GuardianAI Google Cloud resources...', 'cyan');
 
   // Create agent configuration
   const agentConfig = {
@@ -115,7 +170,8 @@ async function deployAgent() {
     // Note: This is a placeholder - actual ADK SDK would be used in production
     // For hackathon demo, we'll use Cloud Functions to simulate agent behavior
     
-    log('   ✅ Agent deployed successfully', 'green');
+    // No Vertex AI endpoint is created here: this stage only writes a local config file.
+    log('   ✅ Agent configuration written (placeholder - no Vertex AI endpoint is created)', 'green');
     log(`   📍 Location: ${LOCATION}`, 'cyan');
     log(`   🔗 Agent ID: ${AGENT_NAME}`, 'cyan');
   } catch (error) {
@@ -178,6 +234,20 @@ exports.scanRepository = async (req, res) => {
 
   try {
     log('   📦 Deploying function to GCP...', 'yellow');
+
+    // Credentials are stored in Secret Manager instead of --set-env-vars, which would
+    // leave them visible in the command line and in the function's plaintext config.
+    const githubSecret = await ensureSecret('guardianai-github-token', process.env.GITHUB_TOKEN || process.env.VITE_GITHUB_TOKEN);
+    const geminiSecret = await ensureSecret('guardianai-gemini-key', process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+    const secretBindings = [
+      githubSecret && `GITHUB_TOKEN=${githubSecret}:latest`,
+      geminiSecret && `GEMINI_API_KEY=${geminiSecret}:latest`
+    ].filter(Boolean).join(',');
+
+    if (!secretBindings) {
+      throw new Error('No GITHUB_TOKEN or GEMINI_API_KEY found in .env.local; nothing to deploy with');
+    }
+
     await execAsync(`
       gcloud functions deploy secureagent-scanner \\
         --gen2 \\
@@ -186,12 +256,14 @@ exports.scanRepository = async (req, res) => {
         --source=${functionPath} \\
         --entry-point=scanRepository \\
         --trigger-http \\
-        --allow-unauthenticated \\
-        --set-env-vars GITHUB_TOKEN=${process.env.VITE_GITHUB_TOKEN},GEMINI_API_KEY=${process.env.VITE_GEMINI_API_KEY} \\
+        --no-allow-unauthenticated \\
+        --set-secrets ${secretBindings} \\
         --project=${PROJECT_ID}
     `);
     
-    log('   ✅ Cloud Function deployed', 'green');
+    functionUrl = stdout.trim();
+    functionDeployed = true;
+    log('   ✅ Cloud Function deployed (authenticated invocations only)', 'green');
     
     const { stdout } = await execAsync(`gcloud functions describe secureagent-scanner --region=${LOCATION} --project=${PROJECT_ID} --format="value(serviceConfig.uri)"`);
     log(`   🔗 Function URL: ${stdout.trim()}`, 'cyan');
@@ -204,29 +276,81 @@ exports.scanRepository = async (req, res) => {
   }
 }
 
+// The Cloud Function now rejects unauthenticated calls, so Cloud Scheduler must
+// present an OIDC token from a service account that is allowed to invoke it.
+async function ensureSchedulerServiceAccount() {
+  const email = `guardianai-scheduler@${PROJECT_ID}.iam.gserviceaccount.com`;
+  try {
+    await execAsync(`gcloud iam service-accounts describe ${email} --project=${PROJECT_ID}`);
+    log(`   🔑 Scheduler service account ${email} exists`, 'green');
+  } catch {
+    await execAsync(
+      `gcloud iam service-accounts create guardianai-scheduler ` +
+      `--display-name="GuardianAI Scheduler" --project=${PROJECT_ID}`
+    );
+    log(`   🔑 Scheduler service account ${email} created`, 'green');
+  }
+
+  // IAM bindings are eventually consistent: retry instead of failing the first
+  // run just because the account was created seconds ago.
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    try {
+      await execAsync(
+        `gcloud functions add-invoker-policy-binding secureagent-scanner ` +
+        `--region=${LOCATION} --member=serviceAccount:${email} --project=${PROJECT_ID}`
+      );
+      log(`   🔑 ${email} is allowed to invoke the function`, 'green');
+      return email;
+    } catch (error) {
+      if (attempt === 5) throw error;
+      log(`   ⏳ Invoker binding not ready yet (attempt ${attempt}/5), retrying...`, 'yellow');
+      await new Promise((resolve) => setTimeout(resolve, attempt * 3000));
+    }
+  }
+  return email;
+}
+
 async function setupScheduler() {
   log('\n⏰ Setting up Cloud Scheduler for continuous monitoring...', 'cyan');
 
-  const cronSchedule = '*/60 * * * *'; // Every 60 minutes
-  const targetUrl = `https://${LOCATION}-${PROJECT_ID}.cloudfunctions.net/secureagent-scanner`;
+  if (!functionDeployed) {
+    log('   ⏭️  Skipping scheduler: the Cloud Function was not deployed', 'yellow');
+    return;
+  }
+
+  // Hourly at :00. "*/60" is not accepted by every cron parser, so spell it out.
+  const cronSchedule = '0 * * * *';
+  const targetUrl = functionUrl || `https://${LOCATION}-${PROJECT_ID}.cloudfunctions.net/secureagent-scanner`;
 
   try {
+    const schedulerSa = await ensureSchedulerServiceAccount();
+
+    const jobArgs = [
+      `--schedule="${cronSchedule}"`,
+      `--uri="${targetUrl}"`,
+      '--http-method=POST',
+      '--headers=Content-Type=application/json',
+      `--oidc-service-account-email=${schedulerSa}`,
+      `--oidc-token-audience=${targetUrl}`,
+      `--message-body='{"repoUrl":"https://github.com/example/repo"}'`,
+      `--location=${LOCATION}`,
+      `--project=${PROJECT_ID}`
+    ].join(' ');
+
     log('   📅 Creating cron job...', 'yellow');
-    await execAsync(`
-      gcloud scheduler jobs create http secureagent-cron \\
-        --schedule="${cronSchedule}" \\
-        --uri="${targetUrl}" \\
-        --http-method=POST \\
-        --message-body='{"repoUrl":"https://github.com/example/repo"}' \\
-        --location=${LOCATION} \\
-        --project=${PROJECT_ID}
-    `);
-    
-    log('   ✅ Scheduler created', 'green');
-    log('   ⏰ Schedule: Every 60 minutes', 'cyan');
+    try {
+      await execAsync(`gcloud scheduler jobs create http secureagent-cron ${jobArgs}`);
+      log('   ✅ Scheduler created (hourly, OIDC-authenticated)', 'green');
+    } catch (createError) {
+      // Re-running the script must not fail just because the job already exists.
+      log('   ↻ Job already exists, updating it instead...', 'yellow');
+      await execAsync(`gcloud scheduler jobs update http secureagent-cron ${jobArgs}`);
+      log('   ✅ Scheduler updated (hourly, OIDC-authenticated)', 'green');
+    }
+    log(`   ⏰ Target: ${targetUrl}`, 'cyan');
   } catch (error) {
-    log(`   ⚠️  Scheduler setup failed (expected in local dev): ${error.message}`, 'yellow');
-    log('   💡 This will work once deployed to GCP', 'cyan');
+    log(`   ⚠️  Scheduler setup failed: ${error.message}`, 'yellow');
+    log('   💡 You may need roles/iam.serviceAccountUser on the scheduler account.', 'cyan');
   }
 }
 
@@ -238,12 +362,12 @@ async function generateSummary() {
   log('\n📋 Deployment Summary:', 'cyan');
   log(`   Project ID: ${PROJECT_ID}`, 'cyan');
   log(`   Region: ${LOCATION}`, 'cyan');
-  log(`   Agent: ${AGENT_NAME}`, 'cyan');
-  log(`   Function URL: https://${LOCATION}-${PROJECT_ID}.cloudfunctions.net/secureagent-scanner`, 'cyan');
-  log(`   Cron Schedule: Every 60 minutes`, 'cyan');
+  log(`   Agent: ${AGENT_NAME} (placeholder config only - no Vertex AI endpoint is created)`, 'cyan');
+  log(`   Function URL: ${functionDeployed ? `https://${LOCATION}-${PROJECT_ID}.cloudfunctions.net/secureagent-scanner` : 'not deployed'}`, 'cyan');
+  log(`   Cron Schedule: ${functionDeployed ? 'Every 60 minutes' : 'not created'}`, 'cyan');
   
   log('\n🔍 Next Steps:', 'yellow');
-  log('   1. Test function: curl -X POST <function-url> -d \'{"repoUrl":"https://github.com/owner/repo"}\'', 'yellow');
+  log('   1. Test function: curl -X POST <function-url> -H "Authorization: Bearer $(gcloud auth print-identity-token)" -H "Content-Type: application/json" -d \'{"repoUrl":"https://github.com/owner/repo"}\'', 'yellow');
   log('   2. Monitor logs: gcloud functions logs read secureagent-scanner --region=' + LOCATION, 'yellow');
   log('   3. Update .env.local with function URL', 'yellow');
   log('   4. Configure GitHub webhook for instant scans', 'yellow');

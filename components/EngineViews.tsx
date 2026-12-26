@@ -1,830 +1,599 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer } from 'recharts';
-import { AlertTriangle, CheckCircle, GitCommit, ShieldAlert, DollarSign, Sparkles, FileCode, Code, Palette, Settings, FileText } from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
+import {
+  AlertTriangle,
+  Bug,
+  CheckCircle2,
+  Code,
+  DollarSign,
+  FileCode,
+  FileText,
+  GitCommit,
+  ListTree,
+  Network,
+  Palette,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Wrench,
+} from 'lucide-react';
 import { LineageGraph } from './LineageGraph';
-import { AnalysisResult, ArchitectureViolation } from '../types';
-import { ThreatHunterView, SecureVaultView, PenTestView } from './SecurityEngines';
+import { AnalysisResult } from '../types';
+import { countLabel } from '../lib/format';
 
 interface EngineViewProps {
   data: AnalysisResult;
+  onFix?: (findings: any[], title?: string) => void;
 }
+
+/* ---------- shared pieces, same language as the workbench ---------- */
+
+const sevClass = (severity?: string) => {
+  switch ((severity || '').toUpperCase()) {
+    case 'CRITICAL':
+      return 'sev-critical';
+    case 'HIGH':
+      return 'sev-high';
+    case 'MEDIUM':
+      return 'sev-medium';
+    case 'LOW':
+      return 'sev-low';
+    default:
+      return 'sev-low';
+  }
+};
+
+const ViewHeader = ({
+  eyebrow,
+  title,
+  meta,
+}: {
+  eyebrow: string;
+  title: string;
+  meta: string;
+}) => (
+  <header className="panel flex flex-wrap items-end justify-between gap-3 px-4 py-3.5 sm:px-5">
+    <div className="min-w-0">
+      <p className="mono-label">{eyebrow}</p>
+      <h1 className="mt-1.5 text-[19px] font-semibold tracking-tight text-ink-1">{title}</h1>
+    </div>
+    <p className="max-w-[48ch] text-[11.5px] leading-relaxed text-ink-3">{meta}</p>
+  </header>
+);
+
+const StatBand = ({
+  items,
+}: {
+  items: { label: string; value: React.ReactNode; note?: string; tone?: string }[];
+}) => (
+  <dl className="panel grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4">
+    {items.map((item) => (
+      <div key={item.label} className="min-w-0 bg-surface px-4 py-3.5">
+        <dt className="mono-label truncate">{item.label}</dt>
+        <dd className={`metric mt-1.5 text-[24px] leading-none ${item.tone || 'text-ink-1'}`}>
+          {item.value}
+        </dd>
+        {item.note && <dd className="mt-1.5 text-[11px] text-ink-3">{item.note}</dd>}
+      </div>
+    ))}
+  </dl>
+);
+
+const Section = ({
+  icon: Icon,
+  title,
+  meta,
+  children,
+}: {
+  icon?: any;
+  title: string;
+  meta?: string;
+  children: React.ReactNode;
+}) => (
+  <section className="panel overflow-hidden">
+    <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-1">
+        {Icon && <Icon size={14} className="shrink-0 text-amber-500" />}
+        {title}
+      </h2>
+      {meta && <span className="mono-label shrink-0">{meta}</span>}
+    </header>
+    {children}
+  </section>
+);
+
+const Empty = ({ icon: Icon, title, text }: { icon: any; title: string; text: string }) => (
+  <div className="flex flex-col items-center px-6 py-10 text-center">
+    <span className="grid h-10 w-10 place-items-center rounded-[10px] border border-line-2 bg-surface-2">
+      <Icon size={17} className="text-green-400" />
+    </span>
+    <p className="mt-3 text-[13px] font-medium text-ink-1">{title}</p>
+    <p className="mt-1 max-w-sm text-[11.5px] leading-relaxed text-ink-3">{text}</p>
+  </div>
+);
+
+const FixButton = ({ onClick }: { onClick: () => void }) => (
+  <button onClick={onClick} className="btn btn-fix h-7 shrink-0 px-2.5 text-[11px]">
+    <Sparkles size={12} /> Fix and open PR
+  </button>
+);
+
+const FileChip = ({ file }: { file: string }) => (
+  <span className="inline-block max-w-full truncate rounded-[4px] border border-line bg-canvas px-2 py-0.5 font-mono text-[10.5px] text-ink-3">
+    {file}
+  </span>
+);
+
+/* ---------- DevDNA ---------- */
+
+const FILE_GROUPS: {
+  key: keyof NonNullable<AnalysisResult['categorizedFiles']>;
+  label: string;
+  icon: any;
+  cap?: number;
+}[] = [
+  { key: 'source', label: 'Source', icon: Code },
+  { key: 'styles', label: 'Styles', icon: Palette },
+  { key: 'config', label: 'Configuration', icon: Settings },
+  { key: 'documentation', label: 'Documentation', icon: FileText },
+  { key: 'markup', label: 'Markup', icon: FileCode },
+  { key: 'other', label: 'Other', icon: FileCode, cap: 30 },
+];
 
 export const DevDNAView: React.FC<EngineViewProps> = ({ data }) => {
   const hotSpots = data.hotSpots || [];
   const developers = data.developers || [];
   const complexity = data.complexity;
+  const categories = data.categorizedFiles;
 
   return (
-    <motion.div 
-      className="space-y-6"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5 }}
-    >
-      {/* Metrics Overview */}
-      <motion.div 
-        className="grid grid-cols-1 md:grid-cols-3 gap-4"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ staggerChildren: 0.1 }}
-      >
-        <motion.div 
-          className="bg-purple-900/30 backdrop-blur-xl border border-purple-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-purple-600/10 to-pink-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-purple-400 text-sm font-semibold uppercase tracking-wider flex items-center gap-2">
-              <Sparkles size={14} className="animate-pulse" /> Code Complexity
-            </div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-purple-400 to-pink-400 bg-clip-text text-transparent mt-2">{complexity?.average || 0}/10</div>
-            <div className="text-xs text-slate-400 mt-2">{complexity?.high || 0} complex files</div>
-          </div>
-        </motion.div>
-        <motion.div 
-          className="bg-blue-900/30 backdrop-blur-xl border border-blue-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-cyan-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-blue-400 text-sm font-semibold uppercase tracking-wider">Maintainability</div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-blue-400 to-cyan-400 bg-clip-text text-transparent mt-2">{complexity?.maintainabilityIndex || 0}%</div>
-            <div className="text-xs text-slate-400 mt-2">Overall health</div>
-          </div>
-        </motion.div>
-        <motion.div 
-          className="bg-orange-900/30 backdrop-blur-xl border border-orange-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-orange-600/10 to-red-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-orange-400 text-sm font-semibold uppercase tracking-wider">Hot Spots</div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-orange-400 to-red-400 bg-clip-text text-transparent mt-2">{hotSpots.length}</div>
-            <div className="text-xs text-slate-400 mt-2">Frequently changed</div>
-          </div>
-        </motion.div>
-      </motion.div>
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="devdna · repository history"
+        title="How this codebase evolves"
+        meta="Change frequency, ownership and complexity come from the commit history and the files that were read. Hot spots are files that change often and carry more than one owner."
+      />
 
-      {/* Repository Files Section */}
-      <motion.div 
-        className="bg-gradient-to-br from-slate-900/80 to-slate-800/80 backdrop-blur-xl p-6 rounded-2xl border border-purple-500/50 shadow-2xl"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-      >
-        <h2 className="text-2xl font-bold text-white mb-4 flex items-center gap-3">
-          <motion.div 
-            whileHover={{ rotate: 360, scale: 1.1 }} 
-            transition={{ duration: 0.5 }}
-            className="bg-purple-600/20 p-2 rounded-lg"
-          >
-            <FileCode className="text-purple-400" size={24} />
-          </motion.div>
-          Repository Files
-          <span className="text-sm text-purple-400 font-normal ml-2">
-            ({data.repositoryFiles?.length || 0} total files)
-          </span>
-        </h2>
-        
-        {data.categorizedFiles ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* Source Files */}
-            {data.categorizedFiles.source.length > 0 && (
-              <motion.div 
-                className="bg-blue-900/20 backdrop-blur-sm p-4 rounded-xl border border-blue-700/30 hover:border-blue-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-blue-400 font-semibold mb-3 flex items-center gap-2">
-                  <Code className="w-5 h-5" />
-                  Source Code ({data.categorizedFiles.source.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.source.slice(0, 50).map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
-                  {data.categorizedFiles.source.length > 50 && (
-                    <p className="text-xs text-slate-500 italic mt-2 px-3">
-                      +{data.categorizedFiles.source.length - 50} more files...
-                    </p>
-                  )}
-                </div>
-              </motion.div>
-            )}
+      <StatBand
+        items={[
+          {
+            label: 'code complexity',
+            value: `${complexity?.average || 0}/10`,
+            note: countLabel(complexity?.high || 0, 'complex file'),
+          },
+          {
+            label: 'maintainability',
+            value: `${complexity?.maintainabilityIndex || 0}%`,
+            note: 'overall health',
+          },
+          {
+            label: 'hot spots',
+            value: hotSpots.length,
+            note: 'frequently changed',
+            tone: hotSpots.some((s) => s.riskLevel === 'High') ? 'text-amber-400' : undefined,
+          },
+          {
+            label: 'files mapped',
+            value: data.repositoryFiles?.length || 0,
+            note: countLabel(developers.length, 'contributor'),
+          },
+        ]}
+      />
 
-            {/* Style Files */}
-            {data.categorizedFiles.styles.length > 0 && (
-              <motion.div 
-                className="bg-pink-900/20 backdrop-blur-sm p-4 rounded-xl border border-pink-700/30 hover:border-pink-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-pink-400 font-semibold mb-3 flex items-center gap-2">
-                  <Palette className="w-5 h-5" />
-                  Styles ({data.categorizedFiles.styles.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.styles.map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
+      <Section icon={ListTree} title="Repository files" meta={`${data.repositoryFiles?.length || 0} total`}>
+        {categories ? (
+          <div className="grid border-l border-t border-line sm:grid-cols-2 lg:grid-cols-3">
+            {FILE_GROUPS.filter((group) => (categories[group.key] || []).length > 0).map((group) => {
+              const files = categories[group.key] || [];
+              const shown = group.cap ? files.slice(0, group.cap) : files;
+              const Icon = group.icon;
+              return (
+                <div key={group.key} className="min-w-0 border-b border-r border-line bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-[12px] font-medium text-ink-1">
+                      <Icon size={13} className="text-amber-500" />
+                      {group.label}
+                    </h3>
+                    <span className="mono-label">{files.length}</span>
+                  </div>
+                  <div className="mt-2.5 max-h-56 space-y-1 overflow-y-auto pr-1">
+                    {shown.map((file, idx) => (
+                      <div
+                        key={idx}
+                        className="truncate rounded-[4px] bg-canvas px-2 py-1 font-mono text-[10.5px] text-ink-2"
+                        title={file}
+                      >
+                        {file}
+                      </div>
+                    ))}
+                    {files.length > shown.length && (
+                      <p className="mono-label px-2 pt-1">
+                        +{files.length - shown.length} more
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </motion.div>
-            )}
-
-            {/* Config Files */}
-            {data.categorizedFiles.config.length > 0 && (
-              <motion.div 
-                className="bg-yellow-900/20 backdrop-blur-sm p-4 rounded-xl border border-yellow-700/30 hover:border-yellow-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-yellow-400 font-semibold mb-3 flex items-center gap-2">
-                  <Settings className="w-5 h-5" />
-                  Configuration ({data.categorizedFiles.config.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.config.map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Documentation Files */}
-            {data.categorizedFiles.documentation.length > 0 && (
-              <motion.div 
-                className="bg-green-900/20 backdrop-blur-sm p-4 rounded-xl border border-green-700/30 hover:border-green-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-green-400 font-semibold mb-3 flex items-center gap-2">
-                  <FileText className="w-5 h-5" />
-                  Documentation ({data.categorizedFiles.documentation.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.documentation.map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Markup Files */}
-            {data.categorizedFiles.markup.length > 0 && (
-              <motion.div 
-                className="bg-orange-900/20 backdrop-blur-sm p-4 rounded-xl border border-orange-700/30 hover:border-orange-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-orange-400 font-semibold mb-3 flex items-center gap-2">
-                  <FileCode className="w-5 h-5" />
-                  Markup ({data.categorizedFiles.markup.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.markup.map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-
-            {/* Other Files */}
-            {data.categorizedFiles.other.length > 0 && (
-              <motion.div 
-                className="bg-purple-900/20 backdrop-blur-sm p-4 rounded-xl border border-purple-700/30 hover:border-purple-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                transition={{ duration: 0.2 }}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-              >
-                <h3 className="text-purple-400 font-semibold mb-3 flex items-center gap-2">
-                  <FileCode className="w-5 h-5" />
-                  Other ({data.categorizedFiles.other.length})
-                </h3>
-                <div className="space-y-1 max-h-60 overflow-y-auto custom-scrollbar">
-                  {data.categorizedFiles.other.slice(0, 30).map((file, idx) => (
-                    <motion.div 
-                      key={idx} 
-                      className="text-xs text-slate-300 font-mono bg-slate-800/50 px-3 py-1.5 rounded hover:bg-slate-700/70 transition-colors cursor-pointer"
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: idx * 0.01 }}
-                      whileHover={{ x: 2 }}
-                    >
-                      {file}
-                    </motion.div>
-                  ))}
-                  {data.categorizedFiles.other.length > 30 && (
-                    <p className="text-xs text-slate-500 italic mt-2 px-3">
-                      +{data.categorizedFiles.other.length - 30} more files...
-                    </p>
-                  )}
-                </div>
-              </motion.div>
-            )}
+              );
+            })}
           </div>
         ) : (
-          <motion.div 
-            className="text-center py-8"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-          >
-            <FileCode className="w-16 h-16 text-slate-600 mx-auto mb-4" />
-            <p className="text-slate-400 text-lg">No repository files found</p>
-            <p className="text-slate-500 text-sm mt-2">Files will appear here after analysis</p>
-          </motion.div>
+          <Empty
+            icon={FileCode}
+            title="No repository files found"
+            text="Files appear here after an analysis reads the tree."
+          />
         )}
-      </motion.div>
+      </Section>
 
-      {/* Developer Contributions */}
       {developers.length > 0 && (
-        <motion.div 
-          className="bg-slate-900/50 backdrop-blur-xl p-6 rounded-2xl border border-slate-700/50 shadow-xl"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <motion.div whileHover={{ rotate: 360 }} transition={{ duration: 0.5 }}>
-              <GitCommit className="text-blue-400" />
-            </motion.div>
-            Developer Contributions
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Section icon={GitCommit} title="Developer contributions" meta={countLabel(developers.length, 'contributor')}>
+          <div className="grid border-l border-t border-line sm:grid-cols-2">
             {developers.map((dev, idx) => (
-              <motion.div 
-                key={idx} 
-                className="bg-slate-800/50 backdrop-blur-sm p-5 rounded-xl border border-slate-600/50 hover:border-blue-500/50 transition-all"
-                whileHover={{ scale: 1.02, y: -2 }}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: idx * 0.1 }}
-              >
-                <h3 className="text-lg font-semibold text-white mb-2">{dev.name}</h3>
-                <div className="grid grid-cols-2 gap-2 text-sm">
-                  <div className="text-slate-400">Commits:</div>
-                  <div className="text-white font-semibold">{dev.commits}</div>
-                  <div className="text-slate-400">Files Changed:</div>
-                  <div className="text-white font-semibold">{dev.filesChanged}</div>
-                  <div className="text-slate-400">Lines Added:</div>
-                  <div className="text-green-400 font-semibold">+{dev.linesAdded}</div>
-                  <div className="text-slate-400">Lines Removed:</div>
-                  <div className="text-red-400 font-semibold">-{dev.linesDeleted}</div>
+              <div key={idx} className="min-w-0 border-b border-r border-line bg-surface p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="truncate text-[13px] font-medium text-ink-1">{dev.name}</h3>
+                  <span className="mono-label">{dev.commits} commits</span>
                 </div>
-                <div className="mt-3">
-                  <div className="text-xs text-slate-500 mb-1">Expertise:</div>
-                  <div className="flex gap-2 flex-wrap">
+                <dl className="mt-3 grid grid-cols-3 gap-2">
+                  <div>
+                    <dt className="mono-label">files</dt>
+                    <dd className="metric mt-0.5 text-[14px] text-ink-1">{dev.filesChanged}</dd>
+                  </div>
+                  <div>
+                    <dt className="mono-label">added</dt>
+                    <dd className="metric mt-0.5 text-[14px] text-green-400">+{dev.linesAdded}</dd>
+                  </div>
+                  <div>
+                    <dt className="mono-label">removed</dt>
+                    <dd className="metric mt-0.5 text-[14px] text-red-300">-{dev.linesDeleted}</dd>
+                  </div>
+                </dl>
+                {dev.expertise.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
                     {dev.expertise.map((ext, i) => (
-                      <motion.span 
-                        key={i} 
-                        className="text-xs bg-blue-900/50 text-blue-300 px-2 py-1 rounded-full border border-blue-700/50"
-                        whileHover={{ scale: 1.1, backgroundColor: "rgba(59, 130, 246, 0.3)" }}
-                      >
+                      <span key={i} className="chip">
                         {ext}
-                      </motion.span>
+                      </span>
                     ))}
                   </div>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-      )}
-
-      {/* Hot Spots */}
-      {hotSpots.length > 0 && (
-        <motion.div 
-          className="bg-slate-900/50 backdrop-blur-xl p-6 rounded-2xl border border-slate-700/50 shadow-xl"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-        >
-          <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <motion.div 
-              animate={{ rotate: [0, 10, -10, 0] }}
-              transition={{ duration: 2, repeat: Infinity }}
-            >
-              <AlertTriangle className="text-orange-400" />
-            </motion.div>
-            Code Hot Spots
-          </h2>
-          <div className="space-y-3">
-            {hotSpots.map((spot, idx) => (
-              <motion.div 
-                key={idx} 
-                className="bg-slate-800/50 backdrop-blur-sm p-5 rounded-xl border border-slate-600/50 hover:border-orange-500/70 transition-all cursor-pointer group"
-                whileHover={{ scale: 1.01, x: 4 }}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: idx * 0.05 }}
-              >
-                <div className="flex justify-between items-start">
-                  <div className="flex-1">
-                    <h4 className="text-md font-semibold text-white font-mono">{spot.file}</h4>
-                    <div className="flex gap-4 mt-2 text-sm">
-                      <span className="text-slate-400">Changes: <span className="text-white font-semibold">{spot.changeFrequency}</span></span>
-                      <span className="text-slate-400">Contributors: <span className="text-white font-semibold">{spot.contributors}</span></span>
-                      <span className="text-slate-400">Last: <span className="text-white">{spot.lastChanged}</span></span>
-                    </div>
-                  </div>
-                  <motion.span 
-                    className={`px-3 py-1.5 text-xs font-bold rounded-lg shadow-lg ${
-                      spot.riskLevel === 'High' ? 'bg-red-600 text-white' :
-                      spot.riskLevel === 'Medium' ? 'bg-orange-600 text-white' : 'bg-yellow-600 text-white'
-                    }`}
-                    animate={{ scale: spot.riskLevel === 'High' ? [1, 1.05, 1] : 1 }}
-                    transition={{ duration: 2, repeat: spot.riskLevel === 'High' ? Infinity : 0 }}
-                  >
-                    {spot.riskLevel} Risk
-                  </motion.span>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-      )}
-
-      {/* Architectural Timeline */}
-      <motion.div 
-        className="bg-slate-900/50 backdrop-blur-xl p-6 rounded-2xl border border-slate-700/50 shadow-xl"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.4 }}
-      >
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <motion.div whileHover={{ rotate: 360 }} transition={{ duration: 0.5 }}>
-            <GitCommit className="text-blue-400" />
-          </motion.div>
-          Architectural Timeline
-        </h2>
-        <div className="relative border-l border-slate-600/50 ml-4 space-y-8">
-          {(data.decisions || []).map((decision, idx) => (
-            <motion.div 
-              key={decision.id} 
-              className="mb-8 ml-6 relative"
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.5 + idx * 0.1 }}
-              whileHover={{ x: 4 }}
-            >
-              <motion.span 
-                className="absolute -left-[37px] flex items-center justify-center w-8 h-8 bg-gradient-to-br from-blue-600 to-cyan-600 rounded-full ring-4 ring-slate-900 shadow-lg"
-                whileHover={{ scale: 1.2, rotate: 360 }}
-                transition={{ duration: 0.3 }}
-              >
-                <GitCommit className="w-4 h-4 text-white" />
-              </motion.span>
-              <div className="bg-slate-800/50 backdrop-blur-sm p-5 rounded-xl border border-slate-600/50 shadow-md hover:border-blue-500/50 transition-colors">
-                <div className="flex justify-between items-start mb-3">
-                  <h3 className="text-lg font-semibold text-white">{decision.title}</h3>
-                  <div className="flex gap-2">
-                    {decision.impact && (
-                      <motion.span 
-                        className={`px-3 py-1 text-xs rounded-lg font-bold shadow-lg ${
-                          decision.impact === 'High' ? 'bg-red-600/90 text-white' :
-                          decision.impact === 'Medium' ? 'bg-yellow-600/90 text-white' : 'bg-green-600/90 text-white'
-                        }`}
-                        whileHover={{ scale: 1.1 }}
-                      >
-                        {decision.impact} Impact
-                      </motion.span>
-                    )}
-                    <motion.span 
-                      className={`px-3 py-1 text-xs rounded-full font-medium shadow-lg ${
-                        decision.type === 'Security' ? 'bg-red-900/90 text-red-200' : 
-                        decision.type === 'Performance' ? 'bg-green-900/90 text-green-200' : 'bg-blue-900/90 text-blue-200'
-                      }`}
-                      whileHover={{ scale: 1.1 }}
-                    >
-                      {decision.type}
-                    </motion.span>
-                  </div>
-                </div>
-                <p className="text-slate-400 text-sm mb-2">
-                  Author: <span className="text-blue-400">{decision.author}</span> • {decision.date}
-                  {decision.filesAffected && ` • ${decision.filesAffected} files affected`}
-                </p>
+                )}
               </div>
-            </motion.div>
-          ))}
-          {(!data.decisions || data.decisions.length === 0) && (
-            <motion.p 
-              className="text-slate-500 italic ml-6"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-            >
-              No architectural decisions found.
-            </motion.p>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-};
+            ))}
+          </div>
+        </Section>
+      )}
 
-export const BugPredictorView: React.FC<EngineViewProps> = ({ data }) => {
-  const bugs = data.bugs || [];
-  const security = data.security;
-  const criticalCount = bugs.filter(b => b.severity === 'CRITICAL').length;
-  const highCount = bugs.filter(b => b.severity === 'HIGH').length;
-  
-  return (
-    <motion.div 
-      className="space-y-6"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-    >
-      {/* Security Score Dashboard */}
-      <motion.div 
-        className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ staggerChildren: 0.1 }}
-      >
-        <motion.div 
-          className={`border backdrop-blur-xl p-6 rounded-2xl relative overflow-hidden group ${
-            (security?.score || 0) >= 80 ? 'bg-green-900/30 border-green-700/50' :
-            (security?.score || 0) >= 60 ? 'bg-yellow-900/30 border-yellow-700/50' : 'bg-red-900/30 border-red-700/50'
-          }`}
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className={`absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity ${
-              (security?.score || 0) >= 80 ? 'bg-gradient-to-br from-green-600/10 to-emerald-600/10' :
-              (security?.score || 0) >= 60 ? 'bg-gradient-to-br from-yellow-600/10 to-orange-600/10' : 'bg-gradient-to-br from-red-600/10 to-pink-600/10'
-            }`}
-          />
-          <div className="relative z-10">
-            <div className="text-white text-sm font-semibold uppercase tracking-wider">Security Score</div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-white to-slate-300 bg-clip-text text-transparent mt-2">{security?.score || 0}%</div>
-            <div className="text-xs text-slate-400 mt-2">Overall security health</div>
-          </div>
-        </motion.div>
-        <motion.div 
-          className="bg-red-900/30 backdrop-blur-xl border border-red-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-red-600/10 to-pink-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-red-400 text-sm font-semibold uppercase tracking-wider">Critical Issues</div>
-            <motion.div 
-              className="text-4xl font-bold bg-gradient-to-br from-red-400 to-pink-400 bg-clip-text text-transparent mt-2"
-              animate={{ scale: criticalCount > 0 ? [1, 1.05, 1] : 1 }}
-              transition={{ duration: 2, repeat: criticalCount > 0 ? Infinity : 0 }}
-            >
-              {criticalCount}
-            </motion.div>
-            <div className="text-xs text-slate-400 mt-2">Immediate attention</div>
-          </div>
-        </motion.div>
-        <motion.div 
-          className="bg-orange-900/30 backdrop-blur-xl border border-orange-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-orange-600/10 to-red-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-orange-400 text-sm font-semibold uppercase tracking-wider">High Priority</div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-orange-400 to-red-400 bg-clip-text text-transparent mt-2">{highCount}</div>
-            <div className="text-xs text-slate-400 mt-2">Fix soon</div>
-          </div>
-        </motion.div>
-        <motion.div 
-          className="bg-purple-900/30 backdrop-blur-xl border border-purple-700/50 p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ duration: 0.3 }}
-        >
-          <motion.div 
-            className="absolute inset-0 bg-gradient-to-br from-purple-600/10 to-pink-600/10 opacity-0 group-hover:opacity-100 transition-opacity"
-          />
-          <div className="relative z-10">
-            <div className="text-purple-400 text-sm font-semibold uppercase tracking-wider">Total Vulnerabilities</div>
-            <div className="text-4xl font-bold bg-gradient-to-br from-purple-400 to-pink-400 bg-clip-text text-transparent mt-2">{security?.vulnerabilities || bugs.length}</div>
-            <div className="text-xs text-slate-400 mt-2">Detected patterns</div>
-          </div>
-        </motion.div>
-      </motion.div>
-
-      {/* Critical Security Issues */}
-      {security && security.criticalIssues.length > 0 && (
-        <motion.div 
-          className="bg-red-900/20 backdrop-blur-xl border border-red-700/50 p-6 rounded-2xl shadow-xl"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <h2 className="text-xl font-bold text-red-400 mb-4 flex items-center gap-2">
-            <motion.div
-              animate={{ rotate: [0, 5, -5, 0] }}
-              transition={{ duration: 2, repeat: Infinity }}
-            >
-              <ShieldAlert className="text-red-500" />
-            </motion.div>
-            Critical Security Issues
-          </h2>
-          <ul className="space-y-2">
-            {security.criticalIssues.map((issue, idx) => (
-              <li key={idx} className="text-red-200 text-sm flex items-start gap-2">
-                <span className="text-red-500 mt-1">⚠</span>
-                <span>{issue}</span>
+      {hotSpots.length > 0 && (
+        <Section icon={AlertTriangle} title="Code hot spots" meta={countLabel(hotSpots.length, 'file')}>
+          <ul className="divide-y divide-line">
+            {hotSpots.map((spot, idx) => (
+              <li
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-mono text-[12px] text-ink-1">{spot.file}</p>
+                  <p className="mono-label mt-1">
+                    {spot.changeFrequency} changes · {spot.contributors} contributors · last{' '}
+                    {spot.lastChanged}
+                  </p>
+                </div>
+                <span
+                  className={`sev ${
+                    spot.riskLevel === 'High'
+                      ? 'sev-critical'
+                      : spot.riskLevel === 'Medium'
+                      ? 'sev-high'
+                      : 'sev-low'
+                  }`}
+                >
+                  {spot.riskLevel} risk
+                </span>
               </li>
             ))}
           </ul>
-        </motion.div>
+        </Section>
       )}
-  
-      {/* Predicted Bugs with Enhanced Info */}
-      <motion.div 
-        className="bg-slate-900/50 backdrop-blur-xl p-6 rounded-2xl border border-slate-700/50 shadow-xl"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-      >
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <motion.div
-            animate={{ rotate: [0, 10, -10, 0] }}
-            transition={{ duration: 2, repeat: Infinity }}
-          >
-            <AlertTriangle className="text-red-400" />
-          </motion.div>
-          Predicted Bugs & Vulnerabilities
-        </h2>
-        <div className="space-y-4">
-          {bugs.map((bug, idx) => (
-            <motion.div 
-              key={bug.id} 
-              className="bg-slate-800/50 backdrop-blur-sm p-5 rounded-xl border border-slate-600/50 hover:border-red-500/70 transition-all cursor-pointer group"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 + idx * 0.05 }}
-              whileHover={{ scale: 1.01, x: 4 }}
-            >
-              <div className="flex justify-between items-start mb-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <h4 className="text-md font-semibold text-white group-hover:text-red-400 transition-colors">{bug.message}</h4>
-                    {bug.confidence && (
-                      <span className="text-xs bg-blue-900/50 text-blue-300 px-2 py-1 rounded">
-                        {bug.confidence}% confidence
+
+      <Section icon={GitCommit} title="Architectural timeline" meta={countLabel((data.decisions || []).length, 'decision')}>
+        {(data.decisions || []).length === 0 ? (
+          <p className="px-4 py-6 text-[12px] text-ink-3">No architectural decisions were found.</p>
+        ) : (
+          <ol className="relative ml-6 border-l border-line px-4 py-4 sm:ml-8">
+            {(data.decisions || []).map((decision, idx) => (
+              <li key={decision.id} className={idx === 0 ? '' : 'mt-5'}>
+                <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-amber-500" />
+                <div className="ml-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-[13px] font-medium text-ink-1">{decision.title}</h3>
+                    {decision.impact && (
+                      <span
+                        className={`sev ${
+                          decision.impact === 'High'
+                            ? 'sev-critical'
+                            : decision.impact === 'Medium'
+                            ? 'sev-high'
+                            : 'sev-ok'
+                        }`}
+                      >
+                        {decision.impact} impact
                       </span>
                     )}
+                    <span className="chip">{decision.type}</span>
                   </div>
-                  <p className="text-sm text-slate-500 font-mono">{bug.file}:{bug.line}</p>
+                  <p className="mono-label mt-1.5">
+                    {decision.author} · {decision.date}
+                    {decision.filesAffected ? ` · ${decision.filesAffected} files affected` : ''}
+                  </p>
                 </div>
-                <div className="flex flex-col gap-2">
-                  <span className={`px-2 py-1 text-xs font-bold rounded ${
-                    bug.severity === 'CRITICAL' ? 'bg-red-600 text-white' :
-                    bug.severity === 'HIGH' ? 'bg-orange-600 text-white' : 'bg-yellow-600 text-white'
-                  }`}>
-                    {bug.severity}
-                  </span>
-                  {bug.estimatedImpact && (
-                    <span className="text-xs text-slate-400 text-center">{bug.estimatedImpact} Impact</span>
-                  )}
-                </div>
-              </div>
-              
-              <div className="flex items-center gap-3 text-xs mb-3">
-                <span className="bg-slate-800 px-2 py-1 rounded text-slate-400">
-                  Pattern: <span className="text-white">{bug.pattern}</span>
-                </span>
-                {bug.similarBugs && bug.similarBugs > 1 && (
-                  <span className="bg-orange-900/50 px-2 py-1 rounded text-orange-300">
-                    {bug.similarBugs} similar issues
-                  </span>
-                )}
-              </div>
-
-              {bug.fixSuggestion && (
-                <motion.div 
-                  className="bg-green-900/20 backdrop-blur-sm p-4 rounded-xl border border-green-700/50 mt-3"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  transition={{ delay: 0.2 }}
-                >
-                  <div className="text-xs text-green-400 font-semibold mb-2 flex items-center gap-1">
-                    <Sparkles size={14} /> Fix Suggestion:
-                  </div>
-                  <p className="text-sm text-slate-300">{bug.fixSuggestion}</p>
-                </motion.div>
-              )}
-            </motion.div>
-          ))}
-          {bugs.length === 0 && (
-            <motion.div 
-              className="text-center py-12"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ type: "spring", stiffness: 200 }}
-            >
-              <motion.div
-                animate={{ scale: [1, 1.1, 1] }}
-                transition={{ duration: 2, repeat: Infinity }}
-              >
-                <CheckCircle className="w-20 h-20 text-green-400 mx-auto mb-4" />
-              </motion.div>
-              <p className="text-slate-300 text-lg font-semibold">No bugs detected. Excellent code quality!</p>
-              <p className="text-slate-500 text-sm mt-2">Your codebase is clean and secure 🎉</p>
-            </motion.div>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Section>
+    </div>
   );
 };
+
+/* ---------- BugPredictor ---------- */
+
+export const BugPredictorView: React.FC<EngineViewProps> = ({ data, onFix }) => {
+  const bugs = data.bugs || [];
+  const security = data.security;
+  const criticalCount = bugs.filter((b) => b.severity === 'CRITICAL').length;
+  const highCount = bugs.filter((b) => b.severity === 'HIGH').length;
+  // Never show 0% when the model omitted security.score: fall back to health, then a count-based estimate.
+  const securityScore =
+    typeof security?.score === 'number'
+      ? security.score
+      : typeof data.healthScore === 'number'
+        ? data.healthScore
+        : Math.max(0, Math.min(100, 100 - criticalCount * 25 - highCount * 10 - bugs.length * 2));
+
+  return (
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="bugpredictor · defect risk"
+        title="Predicted bugs and weaknesses"
+        meta="Each finding pairs a risky pattern with the line that uses it. Confidence is the strength of the match; impact is what the defect can do if it runs."
+      />
+
+      <StatBand
+        items={[
+          {
+            label: 'security score',
+            value: `${securityScore}%`,
+            note: 'overall security health',
+            tone:
+              securityScore >= 80
+                ? 'text-green-400'
+                : securityScore >= 60
+                ? 'text-amber-400'
+                : 'text-red-300',
+          },
+          {
+            label: 'critical issues',
+            value: criticalCount,
+            note: 'immediate attention',
+            tone: criticalCount > 0 ? 'text-red-300' : undefined,
+          },
+          {
+            label: 'high priority',
+            value: highCount,
+            note: 'fix soon',
+            tone: highCount > 0 ? 'text-amber-400' : undefined,
+          },
+          {
+            label: 'total vulnerabilities',
+            value: security?.vulnerabilities || bugs.length,
+            note: 'detected patterns',
+          },
+        ]}
+      />
+
+      {security && security.criticalIssues.length > 0 && (
+        <section className="panel overflow-hidden border-red-500/30">
+          <header className="flex items-center gap-2 border-b border-red-500/20 bg-red-500/[0.05] px-4 py-2.5">
+            <ShieldAlert size={14} className="text-red-300" />
+            <h2 className="text-[13px] font-semibold text-red-200">Critical security issues</h2>
+          </header>
+          <ul className="divide-y divide-line">
+            {security.criticalIssues.map((issue, idx) => (
+              <li key={idx} className="flex items-start gap-2.5 px-4 py-2.5 text-[12px] text-ink-2">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0 text-red-300" />
+                <span className="leading-relaxed">{issue}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <Section icon={Bug} title="Predicted bugs and vulnerabilities" meta={`${bugs.length} found`}>
+        {bugs.length === 0 ? (
+          <Empty
+            icon={CheckCircle2}
+            title="No bugs detected"
+            text="No risky pattern matched in the files that were read."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {bugs.map((bug) => (
+              <li key={bug.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`sev ${sevClass(bug.severity)}`}>{bug.severity}</span>
+                      {bug.confidence && <span className="chip">{bug.confidence}% confidence</span>}
+                      {bug.estimatedImpact && <span className="chip">{bug.estimatedImpact} impact</span>}
+                    </div>
+                    <h3 className="mt-2 text-[13px] font-medium leading-snug text-ink-1">
+                      {bug.message}
+                    </h3>
+                    <p className="mt-1 truncate font-mono text-[11px] text-ink-3">
+                      {bug.file}:{bug.line}
+                    </p>
+                  </div>
+                  {onFix && (
+                    <FixButton
+                      onClick={() => onFix([bug], `GuardianAI: Fix bug in ${bug.file}`)}
+                    />
+                  )}
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="chip">pattern · {bug.pattern}</span>
+                  {bug.similarBugs && bug.similarBugs > 1 && (
+                    <span className="sev sev-high">{bug.similarBugs} similar</span>
+                  )}
+                </div>
+
+                {bug.fixSuggestion && (
+                  <div className="mt-2.5 border-l-2 border-green-400/50 pl-3">
+                    <span className="mono-label">fix suggestion</span>
+                    <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
+                      {bug.fixSuggestion}
+                    </p>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+};
+
+/* ---------- ArchGuard ---------- */
 
 export const ArchGuardView: React.FC<EngineViewProps> = ({ data }) => {
   const violations = data.architectureViolations || [];
   const techDebt = data.techDebt;
   const complexity = data.complexity;
-  const criticalCount = violations.filter(v => v.severity === 'CRITICAL').length;
-  const highCount = violations.filter(v => v.severity === 'HIGH').length;
-  
-  return (
-    <div className="space-y-6">
-      {/* Enhanced Metrics Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-purple-950/50 border border-purple-900 p-4 rounded-lg">
-          <div className="text-purple-400 text-sm font-semibold uppercase">Critical Violations</div>
-          <div className="text-3xl font-bold text-white mt-1">{criticalCount}</div>
-          <div className="text-xs text-slate-400 mt-1">Architecture issues</div>
-        </div>
-        <div className="bg-orange-950/50 border border-orange-900 p-4 rounded-lg">
-          <div className="text-orange-400 text-sm font-semibold uppercase">High Priority</div>
-          <div className="text-3xl font-bold text-white mt-1">{highCount}</div>
-          <div className="text-xs text-slate-400 mt-1">Needs review</div>
-        </div>
-        <div className={`border p-4 rounded-lg ${
-          (techDebt?.score || 0) < 30 ? 'bg-green-950/50 border-green-900' :
-          (techDebt?.score || 0) < 60 ? 'bg-yellow-950/50 border-yellow-900' : 'bg-red-950/50 border-red-900'
-        }`}>
-          <div className="text-white text-sm font-semibold uppercase">Tech Debt</div>
-          <div className="text-3xl font-bold text-white mt-1">{techDebt?.score || 0}%</div>
-          <div className="text-xs text-slate-400 mt-1">{techDebt?.estimatedHours || 0}h to fix</div>
-        </div>
-        <div className="bg-blue-950/50 border border-blue-900 p-4 rounded-lg">
-          <div className="text-blue-400 text-sm font-semibold uppercase">Maintainability</div>
-          <div className="text-3xl font-bold text-white mt-1">{complexity?.maintainabilityIndex || 0}%</div>
-          <div className="text-xs text-slate-400 mt-1">Code health</div>
-        </div>
-      </div>
+  const criticalCount = violations.filter((v) => v.severity === 'CRITICAL').length;
+  const highCount = violations.filter((v) => v.severity === 'HIGH').length;
 
-      {/* Technical Debt Summary */}
+  return (
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="archguard · design review"
+        title="Architecture and technical debt"
+        meta="Rules check imports against layer boundaries and flag files where one module reaches across the design. Each violation shows the rule, the line and a safer way to wire it."
+      />
+
+      <StatBand
+        items={[
+          {
+            label: 'critical violations',
+            value: criticalCount,
+            note: 'architecture issues',
+            tone: criticalCount > 0 ? 'text-red-300' : undefined,
+          },
+          {
+            label: 'high priority',
+            value: highCount,
+            note: 'needs review',
+            tone: highCount > 0 ? 'text-amber-400' : undefined,
+          },
+          {
+            label: 'tech debt',
+            value: `${techDebt?.score || 0}%`,
+            note: `${techDebt?.estimatedHours || 0}h to fix`,
+          },
+          {
+            label: 'maintainability',
+            value: `${complexity?.maintainabilityIndex || 0}%`,
+            note: 'code health',
+          },
+        ]}
+      />
+
       {techDebt && techDebt.topIssues.length > 0 && (
-        <div className="bg-yellow-950/20 border border-yellow-900 p-6 rounded-xl">
-          <h2 className="text-xl font-bold text-yellow-400 mb-4">Technical Debt Summary</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-            <div>
-              <div className="text-sm text-slate-400">Debt Score</div>
-              <div className="text-2xl font-bold text-white">{techDebt.score}/100</div>
+        <Section icon={Wrench} title="Technical debt summary" meta={`${techDebt.score}/100`}>
+          <div className="grid border-l border-t border-line sm:grid-cols-2">
+            <div className="border-b border-r border-line bg-surface px-4 py-3">
+              <span className="mono-label">debt score</span>
+              <p className="metric mt-1 text-[22px] text-ink-1">{techDebt.score}/100</p>
             </div>
-            <div>
-              <div className="text-sm text-slate-400">Estimated Effort</div>
-              <div className="text-2xl font-bold text-white">{techDebt.estimatedHours} hours</div>
+            <div className="border-b border-r border-line bg-surface px-4 py-3">
+              <span className="mono-label">estimated effort</span>
+              <p className="metric mt-1 text-[22px] text-ink-1">{techDebt.estimatedHours} hours</p>
             </div>
           </div>
-          <div className="text-sm text-slate-400 mb-2">Top Issues:</div>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line border-t border-line">
             {techDebt.topIssues.map((issue, idx) => (
-              <li key={idx} className="text-yellow-200 text-sm flex items-start gap-2">
-                <span className="text-yellow-500 mt-1">•</span>
-                <span>{issue}</span>
+              <li key={idx} className="flex items-start gap-2.5 px-4 py-2.5 text-[12px] text-ink-2">
+                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-amber-500" />
+                <span className="leading-relaxed">{issue}</span>
               </li>
             ))}
           </ul>
-        </div>
+        </Section>
       )}
 
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-          <ShieldAlert className="text-purple-500" />
-          Architecture Violations
-        </h2>
-        
-        <div className="space-y-4">
-          {violations.map(violation => (
-            <div key={violation.id} className="bg-slate-900 p-6 rounded-lg border border-slate-800 hover:border-purple-500/50 transition-colors">
-              <div className="flex justify-between items-start mb-4">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className={`px-2 py-1 text-xs font-bold rounded ${
-                      violation.severity === 'CRITICAL' ? 'bg-red-600 text-white' :
-                      violation.severity === 'HIGH' ? 'bg-orange-600 text-white' : 'bg-yellow-600 text-white'
-                    }`}>
-                      {violation.severity}
-                    </span>
-                    <span className="text-slate-400 text-sm font-mono">{violation.file}:{violation.line}</span>
-                  </div>
-                  
-                  <div className="bg-slate-800 rounded-lg p-4 font-mono text-sm overflow-x-auto mb-3">
-                    <p className="text-slate-500">// {violation.file}</p>
-                    <p className="text-purple-400">{violation.violation} <span className="text-red-500">{'// ❌ VIOLATION'}</span></p>
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <div>
-                      <span className="text-red-400 font-semibold">Rule:</span>{' '}
-                      <span className="text-white">{violation.rule}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">{violation.message}</span>
-                    </div>
-                    <div className="mt-3 pt-3 border-t border-slate-700">
-                      <span className="text-green-400 font-semibold">💡 Suggestion:</span>{' '}
-                      <span className="text-slate-300">{violation.suggestion}</span>
-                    </div>
-                  </div>
+      <Section
+        icon={ShieldAlert}
+        title="Architecture violations"
+        meta={`${violations.length} found`}
+      >
+        {violations.length === 0 ? (
+          <Empty
+            icon={ShieldCheck}
+            title="Clean architecture"
+            text="No layer or dependency rule was broken in the files that were read."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {violations.map((violation) => (
+              <li key={violation.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`sev ${sevClass(violation.severity)}`}>{violation.severity}</span>
+                  <span className="truncate font-mono text-[11px] text-ink-3">
+                    {violation.file}:{violation.line}
+                  </span>
                 </div>
-              </div>
-            </div>
-          ))}
-          
-          {violations.length === 0 && (
-            <div className="bg-green-950/20 border border-green-900/50 p-8 rounded-lg flex flex-col items-center justify-center text-center">
-              <CheckCircle className="text-green-500 w-16 h-16 mb-4" />
-              <h3 className="text-xl font-bold text-green-400 mb-2">Clean Architecture Detected!</h3>
-              <p className="text-slate-400">
-                No architecture violations found. The codebase follows good separation of concerns and layering principles.
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
+
+                <pre className="mt-2.5 overflow-x-auto rounded-[8px] border border-line bg-canvas px-3 py-2.5 font-mono text-[11.5px] leading-relaxed text-ink-2">
+                  <span className="text-ink-3">// {violation.file}</span>
+                  {'\n'}
+                  {violation.violation}
+                </pre>
+
+                <dl className="mt-2.5 space-y-1.5">
+                  <div className="flex flex-wrap gap-2">
+                    <dt className="mono-label">rule</dt>
+                    <dd className="text-[12px] text-ink-1">{violation.rule}</dd>
+                  </div>
+                  <div>
+                    <p className="text-[12px] leading-relaxed text-ink-2">{violation.message}</p>
+                  </div>
+                  <div className="border-l-2 border-amber-500/50 pl-3">
+                    <span className="mono-label">suggestion</span>
+                    <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
+                      {violation.suggestion}
+                    </p>
+                  </div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
     </div>
   );
 };
+
+/* ---------- CloudCost ---------- */
 
 export const CloudCostView: React.FC<EngineViewProps> = ({ data }) => {
   const costs = data.costs || [];
@@ -833,9 +602,8 @@ export const CloudCostView: React.FC<EngineViewProps> = ({ data }) => {
   const savings = totalCurrent - totalOptimized;
   const savingsPercentage = totalCurrent > 0 ? Math.round((savings / totalCurrent) * 100) : 0;
 
-  // Group costs by category
-  const categories = new Map<string, { current: number, optimized: number, count: number }>();
-  costs.forEach(cost => {
+  const categories = new Map<string, { current: number; optimized: number; count: number }>();
+  costs.forEach((cost) => {
     const cat = cost.category || 'Other';
     const existing = categories.get(cat) || { current: 0, optimized: 0, count: 0 };
     existing.current += cost.current;
@@ -845,222 +613,251 @@ export const CloudCostView: React.FC<EngineViewProps> = ({ data }) => {
   });
 
   return (
-    <div className="space-y-6">
-      {/* Cost Summary Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-red-950/50 border border-red-900 p-4 rounded-lg">
-          <div className="text-red-400 text-sm font-semibold uppercase">Current Spend</div>
-          <div className="text-3xl font-bold text-white mt-1">${totalCurrent}</div>
-          <div className="text-xs text-slate-400 mt-1">Per month</div>
-        </div>
-        <div className="bg-green-950/50 border border-green-900 p-4 rounded-lg">
-          <div className="text-green-400 text-sm font-semibold uppercase">Optimized</div>
-          <div className="text-3xl font-bold text-white mt-1">${totalOptimized}</div>
-          <div className="text-xs text-slate-400 mt-1">Target cost</div>
-        </div>
-        <div className="bg-blue-950/50 border border-blue-900 p-4 rounded-lg">
-          <div className="text-blue-400 text-sm font-semibold uppercase">Savings</div>
-          <div className="text-3xl font-bold text-white mt-1">${savings}</div>
-          <div className="text-xs text-green-400 mt-1">{savingsPercentage}% reduction</div>
-        </div>
-        <div className="bg-purple-950/50 border border-purple-900 p-4 rounded-lg">
-          <div className="text-purple-400 text-sm font-semibold uppercase">Services</div>
-          <div className="text-3xl font-bold text-white mt-1">{costs.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Tracked resources</div>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="cloudcost · infrastructure spend"
+        title="Monthly cost and savings"
+        meta="Spend is grouped by category from the manifest and infrastructure files. The target cost assumes the listed changes are applied."
+      />
 
-      {/* Cost by Category */}
+      <StatBand
+        items={[
+          { label: 'current spend', value: `$${totalCurrent.toLocaleString()}`, note: 'per month' },
+          {
+            label: 'optimized',
+            value: `$${totalOptimized.toLocaleString()}`,
+            note: 'target cost',
+            tone: 'text-green-400',
+          },
+          {
+            label: 'possible savings',
+            value: `$${savings.toLocaleString()}`,
+            note: `${savingsPercentage}% reduction`,
+            tone: 'text-amber-400',
+          },
+          { label: 'services', value: costs.length, note: 'tracked resources' },
+        ]}
+      />
+
       {categories.size > 1 && (
-        <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-          <h2 className="text-xl font-bold text-white mb-4">Cost Breakdown by Category</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {Array.from(categories.entries()).map(([category, data]) => (
-              <div key={category} className="bg-slate-900 p-4 rounded-lg border border-slate-700">
-                <div className="text-slate-400 text-sm mb-1">{category}</div>
-                <div className="text-2xl font-bold text-white">${data.current}</div>
-                <div className="text-xs text-green-400 mt-1">
-                  Save ${data.current - data.optimized}
-                </div>
+        <Section icon={DollarSign} title="Cost by category" meta={countLabel(categories.size, 'group')}>
+          <div className="grid border-l border-t border-line sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from(categories.entries()).map(([category, item]) => (
+              <div key={category} className="min-w-0 border-b border-r border-line bg-surface px-4 py-3">
+                <span className="mono-label">{category}</span>
+                <p className="metric mt-1 text-[20px] text-ink-1">${item.current}</p>
+                <p className="mt-1 text-[11px] text-green-400">
+                  Save ${(item.current - item.optimized).toLocaleString()}
+                </p>
               </div>
             ))}
           </div>
-        </div>
+        </Section>
       )}
 
-      {/* Cost Comparison Chart */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <DollarSign className="text-green-500" />
-          Monthly Cost Optimization Analysis
-        </h2>
-        <ResponsiveContainer width="100%" height={350}>
-          <BarChart
-            data={costs}
-            margin={{ top: 20, right: 30, left: 20, bottom: 40 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-            <XAxis dataKey="name" stroke="#94a3b8" />
-            <YAxis stroke="#94a3b8" />
-            <RechartsTooltip 
-              contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9' }}
-              cursor={{fill: '#334155', opacity: 0.2}}
-            />
-            <Legend />
-            <Bar dataKey="current" name="Current Cost ($)" fill="#ef4444" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="optimized" name="Optimized Cost ($)" fill="#22c55e" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Optimization Recommendations */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4">Optimization Recommendations</h2>
-        <div className="space-y-4">
-          {costs.filter(c => c.optimizationTips && c.optimizationTips.length > 0).map((cost, idx) => (
-            <div key={idx} className="bg-slate-900 p-4 rounded-lg border border-slate-700">
-              <div className="flex justify-between items-start mb-2">
-                <h3 className="text-lg font-semibold text-white">{cost.name}</h3>
-                <div className="flex gap-2 items-center">
-                  {cost.trend && (
-                    <span className={`text-xs px-2 py-1 rounded ${
-                      cost.trend === 'increasing' ? 'bg-red-900/50 text-red-300' :
-                      cost.trend === 'decreasing' ? 'bg-green-900/50 text-green-300' : 'bg-blue-900/50 text-blue-300'
-                    }`}>
-                      {cost.trend === 'increasing' ? '📈' : cost.trend === 'decreasing' ? '📉' : '→'} {cost.trend}
-                    </span>
-                  )}
-                  <span className="text-sm text-slate-400">{cost.category}</span>
-                </div>
-              </div>
-              <div className="text-sm text-slate-400 mb-3">
-                Current: ${cost.current} → Target: ${cost.optimized} 
-                <span className="text-green-400 ml-2">(Save ${cost.current - cost.optimized})</span>
-              </div>
-              {cost.optimizationTips && (
-                <div className="space-y-1">
-                  {cost.optimizationTips.slice(0, 3).map((tip, tipIdx) => (
-                    <div key={tipIdx} className="text-sm text-slate-300 flex items-start gap-2">
-                      <span className="text-green-500 mt-0.5">💡</span>
-                      <span>{tip}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+      <Section icon={DollarSign} title="Cost comparison" meta="current vs optimized">
+        <div className="h-[320px] w-full px-2 py-4 sm:px-4">
+          {costs.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-[12px] text-ink-3">
+              No cost items in this snapshot.
             </div>
-          ))}
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={costs} margin={{ top: 8, right: 16, left: 8, bottom: 24 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#332e28" vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  stroke="#a89f91"
+                  tick={{ fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#332e28' }}
+                />
+                <YAxis
+                  stroke="#a89f91"
+                  tick={{ fontSize: 10, fontFamily: 'JetBrains Mono, monospace' }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#332e28' }}
+                  width={48}
+                />
+                <RechartsTooltip
+                  contentStyle={{
+                    backgroundColor: '#211e1a',
+                    borderColor: '#332e28',
+                    borderRadius: 8,
+                    color: '#f2ece1',
+                    fontSize: 11,
+                    fontFamily: 'JetBrains Mono, monospace',
+                  }}
+                  cursor={{ fill: '#292520', opacity: 0.6 }}
+                />
+                <Legend
+                  wrapperStyle={{
+                    fontSize: 11,
+                    color: '#c8beb0',
+                    paddingTop: 8,
+                  }}
+                />
+                <Bar dataKey="current" name="Current cost ($)" fill="#e2686f" radius={[3, 3, 0, 0]} maxBarSize={36} />
+                <Bar dataKey="optimized" name="Optimized cost ($)" fill="#7cc69d" radius={[3, 3, 0, 0]} maxBarSize={36} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
-      </div>
-      
-      {/* Potential Savings Banner */}
-      <div className="bg-green-900/20 border border-green-900/50 p-6 rounded-xl flex items-center justify-between">
-         <div>
-           <h3 className="text-xl font-bold text-green-400">Total Potential Savings</h3>
-           <p className="text-slate-400">Implement these optimizations to reduce costs by {savingsPercentage}%</p>
-         </div>
-         <div className="text-right">
-           <div className="text-4xl font-bold text-white">
-             ${savings.toLocaleString()}
-           </div>
-           <div className="text-sm text-slate-400 mt-1">per month</div>
-           <div className="text-xs text-green-400 mt-1">
-             ${(savings * 12).toLocaleString()}/year
-           </div>
-         </div>
-      </div>
+      </Section>
+
+      <Section
+        icon={Wrench}
+        title="Optimization recommendations"
+        meta={countLabel(costs.filter((c) => c.optimizationTips && c.optimizationTips.length > 0).length, 'item')}
+      >
+        {costs.filter((c) => c.optimizationTips && c.optimizationTips.length > 0).length === 0 ? (
+          <p className="px-4 py-6 text-[12px] text-ink-3">No optimization tips for this snapshot.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {costs
+              .filter((c) => c.optimizationTips && c.optimizationTips.length > 0)
+              .map((cost, idx) => (
+                <li key={idx} className="px-4 py-3.5 sm:px-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[13px] font-medium text-ink-1">{cost.name}</h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {cost.trend && (
+                        <span
+                          className={`sev ${
+                            cost.trend === 'increasing'
+                              ? 'sev-critical'
+                              : cost.trend === 'decreasing'
+                              ? 'sev-ok'
+                              : 'sev-low'
+                          }`}
+                        >
+                          {cost.trend}
+                        </span>
+                      )}
+                      {cost.category && <span className="chip">{cost.category}</span>}
+                    </div>
+                  </div>
+                  <p className="mt-1.5 font-mono text-[11px] text-ink-3">
+                    current ${cost.current} <span className="text-amber-500">→</span> target $
+                    {cost.optimized}{' '}
+                    <span className="text-green-400">· save ${cost.current - cost.optimized}</span>
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {cost.optimizationTips.slice(0, 3).map((tip, tipIdx) => (
+                      <li key={tipIdx} className="flex items-start gap-2 text-[12px] text-ink-2">
+                        <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-amber-500" />
+                        <span className="leading-relaxed">{tip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+          </ul>
+        )}
+      </Section>
+
+      <section className="panel flex flex-wrap items-center justify-between gap-4 border-amber-500/25 px-4 py-4 sm:px-5">
+        <div className="min-w-0">
+          <p className="mono-label">total potential savings</p>
+          <p className="mt-1 text-[13px] text-ink-2">
+            Apply these changes to cut spend by {savingsPercentage}%.
+          </p>
+        </div>
+        <div className="text-right">
+          <p className="metric text-[26px] leading-none text-amber-400">${savings.toLocaleString()}</p>
+          <p className="mono-label mt-1.5">
+            per month · ${(savings * 12).toLocaleString()}/year
+          </p>
+        </div>
+      </section>
     </div>
   );
 };
+
+/* ---------- DataLineage ---------- */
 
 export const DataLineageView: React.FC<EngineViewProps> = ({ data }) => {
   const performance = data.performance;
   const nodes = data.lineageNodes || [];
   const links = data.lineageLinks || [];
+  const coupling =
+    nodes.length > 0 ? Math.min(10, Math.round((links.length / nodes.length) * 2)) : 0;
 
   return (
-    <div className="space-y-6">
-      {/* Performance Metrics */}
-      {performance && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-orange-950/50 border border-orange-900 p-4 rounded-lg">
-            <div className="text-orange-400 text-sm font-semibold uppercase">Bottlenecks Detected</div>
-            <div className="text-3xl font-bold text-white mt-1">{performance.bottlenecks.length}</div>
-            <div className="text-xs text-slate-400 mt-1">Performance concerns</div>
-          </div>
-          <div className="bg-blue-950/50 border border-blue-900 p-4 rounded-lg">
-            <div className="text-blue-400 text-sm font-semibold uppercase">Optimization Opportunities</div>
-            <div className="text-3xl font-bold text-white mt-1">{performance.optimizationOpportunities}</div>
-            <div className="text-xs text-slate-400 mt-1">Quick wins available</div>
-          </div>
-        </div>
-      )}
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="datalineage · module flow"
+        title="How data and modules connect"
+        meta="Nodes are modules or data stores, links are imports and calls found in the source. Drag a node to pull apart a dense cluster."
+      />
 
-      {/* Performance Bottlenecks */}
+      <StatBand
+        items={[
+          {
+            label: 'bottlenecks',
+            value: performance?.bottlenecks.length || 0,
+            note: 'performance concerns',
+            tone: performance && performance.bottlenecks.length > 0 ? 'text-amber-400' : undefined,
+          },
+          {
+            label: 'quick wins',
+            value: performance?.optimizationOpportunities || 0,
+            note: 'optimization options',
+          },
+          { label: 'modules', value: nodes.length, note: 'nodes mapped' },
+          {
+            label: 'coupling',
+            value: `${coupling}/10`,
+            note: countLabel(links.length, 'dependency', 'dependencies'),
+          },
+        ]}
+      />
+
       {performance && performance.bottlenecks.length > 0 && (
-        <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-          <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <AlertTriangle className="text-orange-500" />
-            Performance Bottlenecks
-          </h2>
-          <div className="space-y-2">
+        <Section
+          icon={AlertTriangle}
+          title="Performance bottlenecks"
+          meta={countLabel(performance.bottlenecks.length, 'bottleneck')}
+        >
+          <ul className="divide-y divide-line">
             {performance.bottlenecks.map((bottleneck, idx) => (
-              <div key={idx} className="bg-slate-900 p-3 rounded-lg border border-slate-700 flex items-center justify-between">
-                <span className="text-white font-mono text-sm">{bottleneck}</span>
-                <span className="text-xs bg-orange-900/50 text-orange-300 px-2 py-1 rounded">
-                  Needs optimization
+              <li
+                key={idx}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-5"
+              >
+                <span className="min-w-0 break-all font-mono text-[12px] text-ink-1">
+                  {bottleneck}
                 </span>
-              </div>
+                <span className="sev sev-medium shrink-0">needs optimization</span>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Section>
       )}
 
-      {/* Interactive Graph */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4">Interactive Data Flow Graph</h2>
-        <div className="h-[600px] overflow-hidden rounded-lg border border-slate-700">
+      <Section
+        icon={Network}
+        title="Data flow graph"
+        meta={`${countLabel(nodes.length, 'node')} · ${countLabel(links.length, 'link')}`}
+      >
+        <div className="h-[360px] overflow-hidden bg-canvas sm:h-[460px] lg:h-[540px]">
           <LineageGraph nodes={nodes} links={links} />
         </div>
-        <div className="mt-4 grid grid-cols-4 gap-4 text-sm">
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-blue-500"></div>
-            <span className="text-slate-400">Database</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-orange-500"></div>
-            <span className="text-slate-400">API</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-green-500"></div>
-            <span className="text-slate-400">Service</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-red-500"></div>
-            <span className="text-slate-400">UI</span>
-          </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line px-4 py-3">
+          {[
+            ['Database', 'bg-amber-500'],
+            ['API', 'bg-green-400'],
+            ['Service', 'bg-[#a3c2a8]'],
+            ['UI', 'bg-red-400'],
+          ].map(([label, tone]) => (
+            <span key={label} className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${tone}`} />
+              <span className="mono-label">{label}</span>
+            </span>
+          ))}
+          <span className="mono-label ml-auto">drag nodes · hover for details</span>
         </div>
-        <p className="text-sm text-slate-500 mt-3 text-center">
-          💡 Drag nodes to explore dependencies • Hover for details • Colors indicate layer types
-        </p>
-      </div>
-
-      {/* Dependency Statistics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">Total Modules</div>
-          <div className="text-2xl font-bold text-white">{nodes.length}</div>
-        </div>
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">Dependencies</div>
-          <div className="text-2xl font-bold text-white">{links.length}</div>
-        </div>
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">Coupling Score</div>
-          <div className="text-2xl font-bold text-white">
-            {nodes.length > 0 ? Math.min(10, Math.round((links.length / nodes.length) * 2)) : 0}/10
-          </div>
-        </div>
-      </div>
+      </Section>
     </div>
   );
 };

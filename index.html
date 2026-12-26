@@ -3,59 +3,90 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GuardianAI - Your 24/7 Autonomous Security Engineer</title>
-    <meta name="description" content="GuardianAI protects your code 24/7 with autonomous vulnerability scanning powered by Google ADK, Vertex AI, and Gemini 2.5 Flash. Built for GenAI Hackathon Mumbai 2025." />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#191714" />
+    <title>GuardianAI — autonomous security review</title>
+    <meta name="description" content="GuardianAI reviews public repositories for OWASP Top 10 issues, exposed secrets and weak dependencies, then proposes reviewable patches." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
         theme: {
           extend: {
             colors: {
+              canvas: '#191714',
+              surface: { DEFAULT: '#211e1a', 2: '#292520', 3: '#332e28', 4: '#403a32' },
+              line: { DEFAULT: 'rgba(235,226,211,0.11)', 2: 'rgba(235,226,211,0.18)', 3: 'rgba(235,226,211,0.30)' },
+              ink: { 1: '#f2ece1', 2: '#c8beb0', 3: '#a89f91' },
+              white: '#f2ece1',
+              amber: { 300: '#f3cb8b', 400: '#ebba6b', 500: '#e2a544', 600: '#c98c2f', 700: '#a06e22' },
+              /* legacy scales are remapped onto the theme so older markup stays coherent */
               slate: {
-                850: '#1e293b',
-                900: '#0f172a',
-                950: '#020617',
+                50: '#fbf7f2', 100: '#efe7da', 200: '#ddd2c2', 300: '#c8beb0', 400: '#b5aca0',
+                500: '#a89f91', 600: '#8b8174', 700: '#665d52', 800: '#403a32', 850: '#332e28',
+                900: '#292520', 950: '#191714',
               },
-              primary: {
-                500: '#3b82f6',
-                600: '#2563eb',
-              }
-            }
-          }
-        }
-      }
+              gray: {
+                300: '#c8beb0', 400: '#b5aca0', 500: '#a89f91', 600: '#8b8174', 700: '#665d52', 800: '#403a32', 900: '#292520',
+              },
+              blue: { 300: '#f3cb8b', 400: '#ebba6b', 500: '#e2a544', 600: '#c98c2f', 700: '#a06e22', 900: '#292520' },
+              cyan: { 300: '#f3cb8b', 400: '#ebba6b', 500: '#e2a544', 600: '#c98c2f', 700: '#a06e22' },
+              sky: { 400: '#ebba6b', 500: '#e2a544' },
+              indigo: { 400: '#cfa877', 500: '#b08447', 600: '#c98c2f', 700: '#a06e22', 900: '#292520' },
+              purple: { 300: '#d6b791', 400: '#cfa877', 500: '#b08447', 600: '#8a6435', 700: '#6a4b28', 900: '#292520' },
+              pink: { 300: '#d6b791', 400: '#cfa877', 500: '#b08447', 600: '#8a6435', 700: '#6a4b28', 900: '#292520' },
+              violet: { 400: '#cfa877', 500: '#b08447', 600: '#8a6435' },
+              fuchsia: { 400: '#cfa877', 500: '#b08447', 600: '#8a6435' },
+              orange: { 400: '#d8a44a', 500: '#c98c2f', 600: '#a06e22', 700: '#6a4b28', 900: '#292520' },
+              yellow: { 300: '#dcc57e', 400: '#d8a44a', 500: '#c98c2f', 600: '#a06e22' },
+              green: { 300: '#a2d9bd', 400: '#7cc69d', 500: '#62a37f', 600: '#4c8164', 700: '#3a614c', 900: '#292520' },
+              emerald: { 300: '#a2d9bd', 400: '#7cc69d', 500: '#62a37f', 600: '#4c8164', 900: '#292520' },
+              teal: { 400: '#61b183', 500: '#4f9668', 600: '#3d7553' },
+              red: { 300: '#f6adb2', 400: '#f0989e', 500: '#ee8087', 600: '#cb5f66', 700: '#96474e', 900: '#292520', 950: '#1f1210' },
+              rose: { 300: '#f0a1a6', 400: '#e8828a', 500: '#e2686f', 600: '#c04a52' },
+            },
+            borderRadius: {
+              none: '0', sm: '4px', DEFAULT: '6px', md: '6px', lg: '8px',
+              xl: '10px', '2xl': '12px', '3xl': '16px', full: '9999px',
+            },
+            boxShadow: {
+              sm: '0 1px 2px rgba(0,0,0,0.4)',
+              DEFAULT: '0 1px 2px rgba(0,0,0,0.6), 0 10px 28px -18px rgba(0,0,0,0.9)',
+              md: '0 1px 2px rgba(0,0,0,0.6), 0 10px 28px -18px rgba(0,0,0,0.9)',
+              lg: '0 2px 4px rgba(0,0,0,0.5), 0 28px 56px -28px rgba(0,0,0,0.95)',
+              xl: '0 2px 4px rgba(0,0,0,0.5), 0 28px 56px -28px rgba(0,0,0,0.95)',
+              '2xl': '0 2px 4px rgba(0,0,0,0.5), 0 40px 72px -32px rgba(0,0,0,1)',
+              inner: 'inset 0 1px 0 rgba(255,255,255,0.05)',
+            },
+            fontFamily: {
+              sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+              display: ['"Instrument Serif"', 'Georgia', 'serif'],
+            },
+          },
+        },
+      };
     </script>
     <style>
-      /* Custom scrollbar for chat */
-      .scrollbar-hide::-webkit-scrollbar {
-          display: none;
-      }
-      .scrollbar-hide {
-          -ms-overflow-style: none;
-          scrollbar-width: none;
-      }
+      .scrollbar-hide::-webkit-scrollbar { display: none; }
+      .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
       body {
-        background-color: #0f172a;
-        color: #e2e8f0;
+        background-color: #191714;
+        background-image:
+          radial-gradient(120% 80% at 50% -10%, rgba(226, 165, 68, 0.07), transparent 60%),
+          radial-gradient(90% 70% at 100% 0%, rgba(160, 112, 60, 0.10), transparent 55%);
+        background-attachment: fixed;
+        color: #f2ece1;
       }
     </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@^19.2.3",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.33.0",
-    "recharts": "https://esm.sh/recharts@^3.5.1",
-    "lucide-react": "https://esm.sh/lucide-react@^0.561.0",
-    "d3": "https://esm.sh/d3@^7.9.0"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
-</head>
+  </head>
   <body>
     <div id="root"></div>
-  <script type="module" src="/index.tsx"></script>
-</body>
+    <script type="module" src="/index.tsx"></script>
+  </body>
 </html>

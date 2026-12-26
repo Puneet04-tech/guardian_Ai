@@ -1,79 +1,82 @@
-const GITHUB_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || "";
+/**
+ * GitHub write operations (branch, commit, pull request).
+ *
+ * These run under the server's token through /api/github so a repo-scoped
+ * credential never ships to the browser.
+ */
 
-if (!GITHUB_TOKEN) {
-  console.warn("VITE_GITHUB_TOKEN not set. GitHub actions (branch/PR) will fail without it.");
+const API_BASE = '/api';
+
+const jsonHeaders = { 'Content-Type': 'application/json' };
+
+async function ghGet(path: string) {
+  const res = await fetch(`${API_BASE}/github?path=${encodeURIComponent(path)}`);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`GitHub read failed for ${path}: ${res.status} ${detail.slice(0, 300)}`);
+  }
+  return res.json();
 }
 
-const apiBase = 'https://api.github.com';
-
-const headers = () => ({
-  Accept: 'application/vnd.github.v3+json',
-  Authorization: GITHUB_TOKEN ? `Bearer ${GITHUB_TOKEN}` : undefined
-});
+async function ghWrite(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: unknown) {
+  const res = await fetch(`${API_BASE}/github`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ path, method, body }),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`GitHub ${method} failed for ${path}: ${res.status} ${detail.slice(0, 300)}`);
+  }
+  return res.json();
+}
 
 async function getDefaultBranch(owner: string, repo: string) {
-  const res = await fetch(`${apiBase}/repos/${owner}/${repo}`, { headers: headers() });
-  if (!res.ok) throw new Error(`Failed to get repo: ${res.status}`);
-  const data = await res.json();
+  const data = await ghGet(`repos/${owner}/${repo}`);
   return data.default_branch || 'main';
 }
 
 export async function createBranch(owner: string, repo: string, branchName: string, base?: string) {
-  base = base || await getDefaultBranch(owner, repo);
-  // Get base ref sha
-  const refRes = await fetch(`${apiBase}/repos/${owner}/${repo}/git/ref/heads/${base}`, { headers: headers() });
-  if (!refRes.ok) throw new Error(`Failed to get base ref sha: ${refRes.status}`);
-  const refData = await refRes.json();
+  base = base || (await getDefaultBranch(owner, repo));
+  const refData = await ghGet(`repos/${owner}/${repo}/git/ref/heads/${base}`);
   const baseSha = refData.object.sha;
-
-  // Create new branch
-  const createRes = await fetch(`${apiBase}/repos/${owner}/${repo}/git/refs`, {
-    method: 'POST',
-    headers: { ...headers(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha: baseSha })
-  });
-  if (!createRes.ok) {
-    const errText = await createRes.text();
-    throw new Error(`Failed to create branch: ${createRes.status} ${errText}`);
-  }
-  return await createRes.json();
+  return ghWrite(`repos/${owner}/${repo}/git/refs`, 'POST', { ref: `refs/heads/${branchName}`, sha: baseSha });
 }
 
-export async function createOrUpdateFile(owner: string, repo: string, branch: string, path: string, content: string, message: string) {
+export async function createOrUpdateFile(
+  owner: string,
+  repo: string,
+  branch: string,
+  path: string,
+  content: string,
+  message: string
+) {
   const encoded = btoa(unescape(encodeURIComponent(content)));
-  // Check if file exists
-  const getRes = await fetch(`${apiBase}/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${branch}`, { headers: headers() });
-  let method = 'PUT';
-  let body: any = { message, content: encoded, branch };
-  if (getRes.ok) {
-    const data = await getRes.json();
-    body.sha = data.sha;
+  const body: Record<string, unknown> = { message, content: encoded, branch };
+
+  // A 404 from the proxy means the file does not exist yet, so omit the sha.
+  const existing = await fetch(
+    `${API_BASE}/github?path=${encodeURIComponent(
+      `repos/${owner}/${repo}/contents/${encodeURIComponent(path)}?ref=${branch}`
+    )}`
+  );
+  if (existing.ok) {
+    const data = await existing.json().catch(() => null);
+    if (data?.sha) body.sha = data.sha;
   }
 
-  const res = await fetch(`${apiBase}/repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`, {
-    method,
-    headers: { ...headers(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
-
-  if (!res.ok) {
-    const t = await res.text();
-    throw new Error(`Failed to create/update file ${path}: ${res.status} ${t}`);
-  }
-  return await res.json();
+  return ghWrite(`repos/${owner}/${repo}/contents/${encodeURIComponent(path)}`, 'PUT', body);
 }
 
-export async function createPullRequest(owner: string, repo: string, head: string, base: string, title: string, body?: string) {
-  const res = await fetch(`${apiBase}/repos/${owner}/${repo}/pulls`, {
-    method: 'POST',
-    headers: { ...headers(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, head, base, body })
-  });
-  if (!res.ok) {
-    const t = await res.text();
-    throw new Error(`Failed to create PR: ${res.status} ${t}`);
-  }
-  return await res.json();
+export async function createPullRequest(
+  owner: string,
+  repo: string,
+  head: string,
+  base: string,
+  title: string,
+  body?: string
+) {
+  return ghWrite(`repos/${owner}/${repo}/pulls`, 'POST', { title, head, base, body });
 }
 
 export default { createBranch, createOrUpdateFile, createPullRequest };

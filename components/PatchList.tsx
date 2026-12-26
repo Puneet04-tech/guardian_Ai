@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { countLabel } from '../lib/format';
 
 export default function PatchList({ onClose }: { onClose: () => void }) {
   const [patches, setPatches] = useState<any[]>([]);
@@ -50,57 +52,89 @@ export default function PatchList({ onClose }: { onClose: () => void }) {
     a.remove();
   };
 
+  const stamp = (value: string) => {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose}></div>
-      <div className="relative bg-slate-900 rounded-lg shadow-xl max-w-4xl w-full p-6 text-slate-100">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xl font-semibold">Saved Patches</h3>
-          <div className="flex items-center gap-2">
-            <button onClick={() => downloadZipAll()} className="px-2 py-1 bg-amber-600 rounded text-sm">Download ZIP</button>
-            <button onClick={onClose} className="text-slate-400 hover:text-white">Close</button>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Patch log"
+    >
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col rounded-t-[12px] border border-line-2 bg-surface shadow-2xl sm:rounded-[12px]">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-white">Patch log</h2>
+            <p className="mono-label truncate">
+              {loading ? 'loading' : `${patches.length} recorded`} · server/patches.json
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button onClick={() => downloadZipAll()} className="btn btn-quiet">Download ZIP</button>
+            <button onClick={onClose} aria-label="Close patch log" className="btn btn-quiet px-2">
+              <X size={15} />
+            </button>
           </div>
         </div>
 
-        <div className="mt-4">
-          {loading ? <div>Loading…</div> : (
-            <div className="grid grid-cols-1 gap-2">
-              {patches.length === 0 && <div className="text-slate-400">No patches recorded yet.</div>}
-              {patches.map(p => (
-                <div key={p.id} className="p-3 bg-slate-800 rounded flex items-center justify-between">
-                  <div>
-                    <div className="font-medium">{p.repoUrl}</div>
-                    <div className="text-xs text-slate-400">{new Date(p.createdAt).toLocaleString()} • {p.source} {p.demoFallback ? '• demo' : ''}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button onClick={() => setSelected(p)} className="px-2 py-1 bg-slate-700 rounded text-sm">View</button>
-                    <button onClick={() => downloadJson(p.id)} className="px-2 py-1 bg-slate-700 rounded text-sm">Download JSON</button>
-                  </div>
-                </div>
-              ))}
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+          {loading ? (
+            <p className="mono-label py-6 text-center">reading patch store…</p>
+          ) : patches.length === 0 ? (
+            <div className="border border-dashed border-line-2 px-4 py-10 text-center">
+              <p className="text-xs text-ink-2">No patches recorded yet.</p>
+              <p className="mono-label mt-1">run an analysis or a dry run to populate the log</p>
             </div>
+          ) : (
+            <ul className="divide-y divide-line border border-line">
+              {patches.map((p) => (
+                <li key={p.id} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs text-slate-200">{p.repoUrl}</div>
+                    <div className="mono-label mt-0.5 truncate">
+                      {stamp(p.createdAt)} · {p.source || 'scan'}
+                      {p.demoFallback ? ' · demo' : ''} · {countLabel(p.patches?.length ?? 0, 'file')}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button onClick={() => setSelected(p)} className="btn btn-quiet h-7">View</button>
+                    <button onClick={() => downloadJson(p.id)} className="btn btn-quiet h-7">JSON</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
 
         {selected && (
-          <div className="mt-4 bg-slate-800 p-3 rounded">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="font-semibold">{selected.repoUrl}</div>
-                <div className="text-xs text-slate-400">{new Date(selected.createdAt).toLocaleString()} • {selected.source}</div>
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-line bg-canvas/60">
+            <div className="sticky top-0 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-4 py-2.5">
+              <div className="min-w-0">
+                <div className="truncate font-mono text-xs text-slate-200">{selected.repoUrl}</div>
+                <div className="mono-label mt-0.5">
+                  {stamp(selected.createdAt)} · {selected.source || 'scan'}
+                </div>
               </div>
-              <div className="flex gap-2">
-                <button onClick={() => downloadJson(selected.id)} className="px-2 py-1 bg-slate-700 rounded text-sm">Download JSON</button>
-                <button onClick={() => downloadZipSelected(selected.id)} className="px-2 py-1 bg-amber-600 rounded text-sm">Download ZIP</button>
-                <button onClick={() => setSelected(null)} className="px-2 py-1 bg-slate-700 rounded text-sm">Close</button>
+              <div className="flex items-center gap-2">
+                <button onClick={() => downloadJson(selected.id)} className="btn btn-quiet h-7">JSON</button>
+                <button onClick={() => downloadZipSelected(selected.id)} className="btn btn-quiet h-7">ZIP</button>
+                <button onClick={() => setSelected(null)} className="btn btn-quiet h-7">Close</button>
               </div>
             </div>
 
-            <div className="mt-3 space-y-4">
-              {selected.patches.map((f: any) => (
-                <div key={f.path} className="bg-slate-900 p-3 rounded">
-                  <div className="font-medium">{f.path} <span className="text-xs text-slate-400">{f.summary || ''}</span></div>
-                  <pre className="mt-2 text-xs bg-slate-800 p-2 rounded overflow-auto">{f.updatedContent}</pre>
+            <div className="space-y-3 p-3 sm:p-4">
+              {(selected.patches || []).map((f: any) => (
+                <div key={f.path} className="overflow-hidden rounded-[8px] border border-line">
+                  <div className="flex flex-col gap-1 border-b border-line bg-surface-2 px-3 py-2 sm:flex-row sm:items-baseline sm:justify-between">
+                    <span className="break-all font-mono text-xs text-slate-200">{f.path}</span>
+                    <span className="text-[11px] text-slate-500">{f.summary || ''}</span>
+                  </div>
+                  <pre className="max-h-64 overflow-auto bg-canvas p-3 text-[11px] leading-relaxed text-ink-2">
+                    {f.updatedContent}
+                  </pre>
                 </div>
               ))}
             </div>

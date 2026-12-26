@@ -1,424 +1,630 @@
 import React from 'react';
-import { motion } from 'framer-motion';
-import { ShieldAlert, CheckCircle, AlertTriangle, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileWarning,
+  KeyRound,
+  Lock,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Target,
+} from 'lucide-react';
 import { AnalysisResult } from '../types';
+import { clampScore, deriveThreatLevel, threatLevelLabel, threatLevelTone } from '../lib/posture';
+import { countLabel } from '../lib/format';
+
+/** Drop the trailing "- OWASP A08:2021" from a threat title; the chip already shows it. */
+const cleanThreatTitle = (title: string) =>
+  (title || '').replace(/\s*[-–—|·]?\s*OWASP\s+A\d{2}:\d{2,4}\s*$/i, '').trim() || title;
+
+const extractOwaspId = (threat: { owaspId?: string; title?: string }) =>
+  threat.owaspId || (threat.title || '').match(/A\d{2}:\d{2,4}/)?.[0] || 'OWASP';
+
+const scoreBandLabel = (value: number) => {
+  if (value >= 9) return 'Critical';
+  if (value >= 7) return 'High';
+  if (value >= 4) return 'Medium';
+  return 'Low';
+};
 
 interface EngineViewProps {
   data: AnalysisResult;
+  onFix?: (findings: any[], title?: string) => void;
 }
 
-export const ThreatHunterView: React.FC<EngineViewProps> = ({ data }) => {
-  const threats = data.threats || [];
-  const securityPosture = data.securityPosture;
-
-  return (
-    <motion.div 
-      className="space-y-6"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-    >
-      {/* Security Posture Dashboard */}
-      <motion.div 
-        className="grid grid-cols-1 md:grid-cols-4 gap-4"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ staggerChildren: 0.1 }}
-      >
-        <motion.div 
-          className={`border backdrop-blur-xl p-6 rounded-2xl relative overflow-hidden group ${
-            (securityPosture?.overallScore || 0) >= 80 ? 'bg-green-900/30 border-green-900' :
-            (securityPosture?.overallScore || 0) >= 60 ? 'bg-yellow-900/30 border-yellow-900' : 'bg-red-900/30 border-red-900'
-          }`}
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ type: "spring", stiffness: 300 }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-          <div className="relative z-10">
-            <div className="text-white text-sm font-semibold uppercase">Security Score</div>
-            <div className="text-3xl font-bold text-white mt-1">{securityPosture?.overallScore || 0}%</div>
-            <div className="text-xs text-slate-400 mt-1">Overall posture</div>
-          </div>
-        </motion.div>
-
-        <motion.div 
-          className={`border backdrop-blur-xl p-6 rounded-2xl relative overflow-hidden group ${
-            securityPosture?.threatLevel === 'CRITICAL' ? 'bg-red-900/30 border-red-900' :
-            securityPosture?.threatLevel === 'HIGH' ? 'bg-orange-900/30 border-orange-900' :
-            securityPosture?.threatLevel === 'MEDIUM' ? 'bg-yellow-900/30 border-yellow-900' : 'bg-green-900/30 border-green-900'
-          }`}
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ type: "spring", stiffness: 300 }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-          <div className="relative z-10">
-            <div className="text-white text-sm font-semibold uppercase">Threat Level</div>
-            <div className="text-3xl font-bold text-white mt-1">{securityPosture?.threatLevel || 'LOW'}</div>
-            <div className="text-xs text-slate-400 mt-1">Current status</div>
-          </div>
-        </motion.div>
-
-        <motion.div 
-          className="bg-purple-900/30 border border-purple-900 backdrop-blur-xl p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ type: "spring", stiffness: 300 }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-purple-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-          <div className="relative z-10">
-            <div className="text-purple-400 text-sm font-semibold uppercase">OWASP Threats</div>
-            <div className="text-3xl font-bold text-white mt-1">{threats.length}</div>
-            <div className="text-xs text-slate-400 mt-1">Categories identified</div>
-          </div>
-        </motion.div>
-
-        <motion.div 
-          className="bg-red-900/30 border border-red-900 backdrop-blur-xl p-6 rounded-2xl relative overflow-hidden group"
-          whileHover={{ scale: 1.02, y: -4 }}
-          transition={{ type: "spring", stiffness: 300 }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-red-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-          <div className="relative z-10 animate-pulse-glow">
-            <div className="text-red-400 text-sm font-semibold uppercase">Critical Vulns</div>
-            <div className="text-3xl font-bold text-white mt-1">{securityPosture?.criticalVulnerabilities || 0}</div>
-            <div className="text-xs text-slate-400 mt-1">Immediate action</div>
-          </div>
-        </motion.div>
-      </motion.div>
-
-      {/* Security Metrics Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">🔐 Encryption</div>
-          <div className="text-2xl font-bold text-white">{securityPosture?.encryptionScore || 0}%</div>
-          <div className="text-xs text-slate-400 mt-1">Data protection</div>
-        </div>
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">🔑 Authentication</div>
-          <div className="text-2xl font-bold text-white">{securityPosture?.authenticationScore || 0}%</div>
-          <div className="text-xs text-slate-400 mt-1">Identity security</div>
-        </div>
-        <div className="bg-slate-850 p-4 rounded-lg border border-slate-700">
-          <div className="text-slate-400 text-sm mb-1">🛡️ Data Protection</div>
-          <div className="text-2xl font-bold text-white">{securityPosture?.dataProtectionScore || 0}%</div>
-          <div className="text-xs text-slate-400 mt-1">Privacy compliance</div>
-        </div>
-      </div>
-
-      {/* OWASP Top 10 Threats */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <ShieldAlert className="text-red-500" />
-          OWASP Top 10 Threat Analysis
-        </h2>
-        <div className="space-y-4">
-          {threats.map((threat) => (
-            <div key={threat.id} className="bg-slate-900 p-5 rounded-lg border border-slate-700 hover:border-red-500/50 transition-colors">
-              <div className="flex justify-between items-start mb-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span className={`px-3 py-1 text-xs font-bold rounded ${
-                      threat.severity === 'CRITICAL' ? 'bg-red-600 text-white' :
-                      threat.severity === 'HIGH' ? 'bg-orange-600 text-white' : 'bg-yellow-600 text-white'
-                    }`}>
-                      {threat.severity}
-                    </span>
-                    <span className="text-xs bg-purple-900/50 text-purple-300 px-2 py-1 rounded">
-                      {threat.owaspId}
-                    </span>
-                  </div>
-                  <h3 className="text-lg font-semibold text-white mb-2">{threat.title}</h3>
-                  <p className="text-sm text-slate-400 mb-3">{threat.description}</p>
-                  
-                  <div className="grid grid-cols-2 gap-4 mb-3 text-sm">
-                    <div>
-                      <span className="text-slate-500">Exploitability:</span>
-                      <div className="flex gap-1 mt-1">
-                        {Array.from({length: 10}).map((_, i) => (
-                          <div key={i} className={`h-2 w-4 rounded ${i < threat.exploitability ? 'bg-red-500' : 'bg-slate-700'}`} />
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Impact:</span>
-                      <div className="flex gap-1 mt-1">
-                        {Array.from({length: 10}).map((_, i) => (
-                          <div key={i} className={`h-2 w-4 rounded ${i < threat.impact ? 'bg-orange-500' : 'bg-slate-700'}`} />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-800/50 p-3 rounded border border-slate-700">
-                    <div className="text-xs text-blue-400 font-semibold mb-1">🛡️ Mitigation Strategy:</div>
-                    <p className="text-sm text-slate-300">{threat.mitigation}</p>
-                  </div>
-
-                  {threat.affectedFiles && threat.affectedFiles.length > 0 && (
-                    <div className="mt-3">
-                      <div className="text-xs text-slate-500 mb-1">Affected Files:</div>
-                      <div className="flex flex-wrap gap-2">
-                        {threat.affectedFiles.slice(0, 3).map((file, idx) => (
-                          <span key={idx} className="text-xs bg-slate-800 text-slate-300 px-2 py-1 rounded font-mono">
-                            {file}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-          {threats.length === 0 && (
-            <div className="text-center py-8">
-              <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-              <p className="text-slate-400 text-lg">No OWASP threats detected. Excellent security posture!</p>
-            </div>
-          )}
-        </div>
-      </div>
-    </motion.div>
-  );
+const sevClass = (severity?: string) => {
+  switch ((severity || '').toUpperCase()) {
+    case 'CRITICAL':
+      return 'sev-critical';
+    case 'HIGH':
+      return 'sev-high';
+    case 'MEDIUM':
+      return 'sev-medium';
+    case 'LOW':
+      return 'sev-low';
+    default:
+      return 'sev-low';
+  }
 };
 
-export const SecureVaultView: React.FC<EngineViewProps> = ({ data }) => {
-  const secrets = data.secrets || [];
-  const criticalSecrets = secrets.filter(s => s.severity === 'CRITICAL').length;
+const ViewHeader = ({
+  eyebrow,
+  title,
+  meta,
+}: {
+  eyebrow: string;
+  title: string;
+  meta: string;
+}) => (
+  <header className="panel flex flex-wrap items-end justify-between gap-3 px-4 py-3.5 sm:px-5">
+    <div className="min-w-0">
+      <p className="mono-label">{eyebrow}</p>
+      <h1 className="mt-1.5 text-[19px] font-semibold tracking-tight text-ink-1">{title}</h1>
+    </div>
+    <p className="max-w-[48ch] text-[11.5px] leading-relaxed text-ink-3">{meta}</p>
+  </header>
+);
 
+const StatBand = ({
+  items,
+}: {
+  items: { label: string; value: React.ReactNode; note?: string; tone?: string }[];
+}) => (
+  <dl className="panel grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-4">
+    {items.map((item) => (
+      <div key={item.label} className="min-w-0 bg-surface px-4 py-3.5">
+        <dt className="mono-label truncate">{item.label}</dt>
+        <dd className={`metric mt-1.5 text-[24px] leading-none ${item.tone || 'text-ink-1'}`}>
+          {item.value}
+        </dd>
+        {item.note && <dd className="mt-1.5 text-[11px] text-ink-3">{item.note}</dd>}
+      </div>
+    ))}
+  </dl>
+);
+
+const Section = ({
+  icon: Icon,
+  title,
+  meta,
+  children,
+}: {
+  icon?: any;
+  title: string;
+  meta?: string;
+  children: React.ReactNode;
+}) => (
+  <section className="panel overflow-hidden">
+    <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-1">
+        {Icon && <Icon size={14} className="shrink-0 text-amber-500" />}
+        {title}
+      </h2>
+      {meta && <span className="mono-label shrink-0">{meta}</span>}
+    </header>
+    {children}
+  </section>
+);
+
+const Empty = ({
+  icon: Icon,
+  title,
+  text,
+}: {
+  icon: any;
+  title: string;
+  text: string;
+}) => (
+  <div className="flex flex-col items-center px-6 py-10 text-center">
+    <span className="grid h-10 w-10 place-items-center rounded-[10px] border border-line-2 bg-surface-2">
+      <Icon size={17} className="text-green-400" />
+    </span>
+    <p className="mt-3 text-[13px] font-medium text-ink-1">{title}</p>
+    <p className="mt-1 max-w-sm text-[11.5px] leading-relaxed text-ink-3">{text}</p>
+  </div>
+);
+
+const FixButton = ({ onClick }: { onClick: () => void }) => (
+  <button onClick={onClick} className="btn btn-fix h-7 shrink-0 px-2.5 text-[11px]">
+    <Sparkles size={12} /> Fix and open PR
+  </button>
+);
+
+const Meter = ({
+  value,
+  tone = 'bg-amber-500',
+  label,
+}: {
+  value: number;
+  tone?: string;
+  label?: string;
+}) => {
+  // Width is the exact percentage: 40 fills 40% of the track, 85 fills 85%.
+  const clamped = Math.max(0, Math.min(100, Number(value) || 0));
   return (
-    <div className="space-y-6">
-      {/* Secrets Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-red-950/50 border border-red-900 p-4 rounded-lg">
-          <div className="text-red-400 text-sm font-semibold uppercase">Secrets Exposed</div>
-          <div className="text-3xl font-bold text-white mt-1">{secrets.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Total leaks</div>
-        </div>
-        <div className="bg-orange-950/50 border border-orange-900 p-4 rounded-lg">
-          <div className="text-orange-400 text-sm font-semibold uppercase">Critical Leaks</div>
-          <div className="text-3xl font-bold text-white mt-1">{criticalSecrets}</div>
-          <div className="text-xs text-slate-400 mt-1">Immediate removal</div>
-        </div>
-        <div className="bg-purple-950/50 border border-purple-900 p-4 rounded-lg">
-          <div className="text-purple-400 text-sm font-semibold uppercase">API Keys</div>
-          <div className="text-3xl font-bold text-white mt-1">
-            {secrets.filter(s => s.type === 'API_KEY').length}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">Hardcoded keys</div>
-        </div>
-        <div className="bg-yellow-950/50 border border-yellow-900 p-4 rounded-lg">
-          <div className="text-yellow-400 text-sm font-semibold uppercase">Passwords</div>
-          <div className="text-3xl font-bold text-white mt-1">
-            {secrets.filter(s => s.type === 'PASSWORD').length}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">Plaintext passwords</div>
-        </div>
-      </div>
-
-      {/* Secret Leaks Detection */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <ShieldAlert className="text-red-500" />
-          Detected Secret Leaks & Credentials
-        </h2>
-        {secrets.length > 0 ? (
-          <div className="space-y-4">
-            {secrets.map((secret) => (
-              <div key={secret.id} className="bg-slate-900 p-5 rounded-lg border border-red-900/50">
-                <div className="flex justify-between items-start mb-3">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-3 mb-2">
-                      <span className="px-3 py-1 text-xs font-bold rounded bg-red-600 text-white">
-                        {secret.severity}
-                      </span>
-                      <span className="text-xs bg-orange-900/50 text-orange-300 px-2 py-1 rounded">
-                        {secret.type.replace('_', ' ')}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-400 font-mono mb-2">{secret.file}:{secret.line}</p>
-                    <div className="bg-red-950/30 p-3 rounded border border-red-900 mb-3">
-                      <div className="text-xs text-red-400 font-semibold mb-1">⚠️ Exposed Value:</div>
-                      <code className="text-sm text-red-300 font-mono">{secret.value}</code>
-                    </div>
-                    <div className="bg-slate-800/50 p-3 rounded border border-slate-700">
-                      <div className="text-xs text-green-400 font-semibold mb-1">🔒 Secure Storage Recommendation:</div>
-                      <p className="text-sm text-slate-300">{secret.recommendation}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-8">
-            <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-            <p className="text-slate-400 text-lg">No secrets detected in codebase! Excellent security hygiene.</p>
-          </div>
-        )}
-      </div>
-
-      {/* Best Practices */}
-      <div className="bg-blue-950/20 border border-blue-900 p-6 rounded-xl">
-        <h3 className="text-lg font-bold text-blue-400 mb-3">🔐 Secret Management Best Practices</h3>
-        <ul className="space-y-2 text-sm text-slate-300">
-          <li className="flex items-start gap-2">
-            <span className="text-green-500 mt-1">✓</span>
-            <span>Use environment variables (.env files with .gitignore)</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="text-green-500 mt-1">✓</span>
-            <span>Implement secret management services (AWS Secrets Manager, Azure Key Vault, HashiCorp Vault)</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="text-green-500 mt-1">✓</span>
-            <span>Rotate credentials regularly (every 90 days minimum)</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="text-green-500 mt-1">✓</span>
-            <span>Use OAuth 2.0 / OpenID Connect instead of API keys where possible</span>
-          </li>
-          <li className="flex items-start gap-2">
-            <span className="text-green-500 mt-1">✓</span>
-            <span>Implement git-secrets or TruffleHog in CI/CD pipeline</span>
-          </li>
-        </ul>
-      </div>
+    <div
+      className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
+    >
+      <div
+        className={`h-full rounded-full ${tone}`}
+        style={{ width: `${clamped}%` }}
+      />
     </div>
   );
 };
 
-export const PenTestView: React.FC<EngineViewProps> = ({ data }) => {
+const ScoreRow = ({
+  label,
+  note,
+  value,
+  tone,
+}: {
+  label: string;
+  note: string;
+  value: number;
+  tone: string;
+}) => (
+  <div className="px-4 py-3">
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-[12px] text-ink-2">{label}</span>
+      <span className="metric text-[12px] text-ink-1">{Math.round(value || 0)}%</span>
+    </div>
+    <div className="mt-2">
+      <Meter value={value} tone={tone} label={`${label} score`} />
+    </div>
+    <p className="mono-label mt-1.5">{note}</p>
+  </div>
+);
+
+export const ThreatHunterView: React.FC<EngineViewProps> = ({ data, onFix }) => {
+  const threats = data.threats || [];
+  const securityPosture = data.securityPosture;
+  const score = clampScore(securityPosture?.overallScore);
+  const criticalCount = Number(securityPosture?.criticalVulnerabilities) || 0;
+  // Level is derived from the score and critical count, so 80% with 0 critical is MODERATE.
+  const threatLevel = deriveThreatLevel(score, criticalCount);
+
+  return (
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="threathunter · owasp top 10"
+        title="Threat model and posture"
+        meta="Findings are mapped to OWASP categories. Exploitability and impact are scored from the pattern match and where the sink is called."
+      />
+
+      <StatBand
+        items={[
+          {
+            label: 'security score',
+            value: `${score}%`,
+            note: 'owasp-weighted overall posture',
+            tone: score >= 85 ? 'text-green-400' : score >= 60 ? 'text-amber-400' : 'text-red-300',
+          },
+          {
+            label: 'threat level',
+            value: threatLevelLabel(threatLevel),
+            note: 'from score and critical count',
+            tone: threatLevelTone(threatLevel),
+          },
+          { label: 'owasp threats', value: threats.length, note: 'categories identified' },
+          {
+            label: 'critical',
+            value: criticalCount,
+            note: 'immediate action',
+            tone: criticalCount > 0 ? 'text-red-300' : undefined,
+          },
+        ]}
+      />
+
+      <section className="panel overflow-hidden">
+        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-1">
+            <ShieldCheck size={14} className="text-amber-500" /> Posture breakdown
+          </h2>
+          <span className="mono-label">three axes</span>
+        </header>
+        <div className="grid gap-px bg-line sm:grid-cols-3">
+          <div className="bg-surface">
+            <ScoreRow
+              label="Encryption"
+              note="data at rest and in transit"
+              value={securityPosture?.encryptionScore || 0}
+              tone="bg-amber-500"
+            />
+          </div>
+          <div className="bg-surface">
+            <ScoreRow
+              label="Authentication"
+              note="identity and session checks"
+              value={securityPosture?.authenticationScore || 0}
+              tone="bg-amber-500"
+            />
+          </div>
+          <div className="bg-surface">
+            <ScoreRow
+              label="Data protection"
+              note="privacy and input handling"
+              value={securityPosture?.dataProtectionScore || 0}
+              tone="bg-amber-500"
+            />
+          </div>
+        </div>
+      </section>
+
+      <Section icon={ShieldAlert} title="OWASP top 10 threats" meta={`${threats.length} found`}>
+        {threats.length === 0 ? (
+          <Empty
+            icon={ShieldCheck}
+            title="No OWASP threats detected"
+            text="The rule set matched no known threat pattern in the files it read."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {threats.map((threat) => {
+              const title = cleanThreatTitle(threat.title);
+              const owaspId = extractOwaspId(threat);
+              const exploitability = Math.max(0, Math.min(10, Number(threat.exploitability) || 0));
+              const impact = Math.max(0, Math.min(10, Number(threat.impact) || 0));
+              return (
+              <li key={threat.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className={`sev ${sevClass(threat.severity)}`}>{threat.severity}</span>
+                    <span className="chip">{owaspId}</span>
+                    <h3 className="w-full text-[13.5px] font-medium text-ink-1 sm:mt-0.5">
+                      {title}
+                    </h3>
+                  </div>
+                  {onFix && (
+                    <FixButton onClick={() => onFix([threat], `GuardianAI: Fix ${title}`)} />
+                  )}
+                </div>
+
+                <p className="mt-2 text-[12px] leading-relaxed text-ink-2">{threat.description}</p>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="mono-label">exploitability</span>
+                      <span className="metric text-[11px] text-ink-1">
+                        {exploitability}/10 · {scoreBandLabel(exploitability)}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1.5 flex gap-1"
+                      role="meter"
+                      aria-label={`Exploitability ${exploitability} out of 10, ${scoreBandLabel(exploitability)}`}
+                      aria-valuemin={0}
+                      aria-valuemax={10}
+                      aria-valuenow={exploitability}
+                    >
+                      {Array.from({ length: 10 }).map((_, i) => (
+                        <span
+                          key={i}
+                          aria-hidden="true"
+                          className={`h-1.5 flex-1 rounded-[2px] ${
+                            i < exploitability ? 'bg-amber-500' : 'bg-surface-3'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="mono-label">impact</span>
+                      <span className="metric text-[11px] text-ink-1">
+                        {impact}/10 · {scoreBandLabel(impact)}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-1.5 flex gap-1"
+                      role="meter"
+                      aria-label={`Impact ${impact} out of 10, ${scoreBandLabel(impact)}`}
+                      aria-valuemin={0}
+                      aria-valuemax={10}
+                      aria-valuenow={impact}
+                    >
+                      {Array.from({ length: 10 }).map((_, i) => (
+                        <span
+                          key={i}
+                          aria-hidden="true"
+                          className={`h-1.5 flex-1 rounded-[2px] ${
+                            i < impact ? 'bg-red-400' : 'bg-surface-3'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 rounded-[8px] border border-line bg-surface-2 px-3 py-2.5">
+                  <span className="mono-label">mitigation</span>
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-2">{threat.mitigation}</p>
+                </div>
+
+                {threat.affectedFiles && threat.affectedFiles.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {threat.affectedFiles.slice(0, 4).map((file, idx) => (
+                      <span
+                        key={idx}
+                        className="truncate rounded-[4px] border border-line bg-canvas px-2 py-0.5 font-mono text-[10.5px] text-ink-3"
+                      >
+                        {file}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+};
+
+export const SecureVaultView: React.FC<EngineViewProps> = ({ data, onFix }) => {
+  const secrets = data.secrets || [];
+  const criticalSecrets = secrets.filter((s) => s.severity === 'CRITICAL').length;
+
+  return (
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="securevault · secrets and keys"
+        title="Exposed credentials"
+        meta="Hardcoded keys, tokens and passwords in the tree. Rotate any live value before you remove it from the code."
+      />
+
+      <StatBand
+        items={[
+          {
+            label: 'secrets exposed',
+            value: secrets.length,
+            note: 'total leaks',
+            tone: secrets.length > 0 ? 'text-red-300' : undefined,
+          },
+          {
+            label: 'critical leaks',
+            value: criticalSecrets,
+            note: 'revoke now',
+            tone: criticalSecrets > 0 ? 'text-red-300' : undefined,
+          },
+          {
+            label: 'api keys',
+            value: secrets.filter((s) => s.type === 'API_KEY').length,
+            note: 'hardcoded keys',
+          },
+          {
+            label: 'passwords',
+            value: secrets.filter((s) => s.type === 'PASSWORD').length,
+            note: 'plaintext passwords',
+          },
+        ]}
+      />
+
+      <Section icon={KeyRound} title="Detected secret leaks" meta={`${secrets.length} found`}>
+        {secrets.length === 0 ? (
+          <Empty
+            icon={Lock}
+            title="No secrets detected"
+            text="No key, token or password pattern matched in the files that were read."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {secrets.map((secret) => (
+              <li key={secret.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`sev ${sevClass(secret.severity)}`}>{secret.severity}</span>
+                      <span className="chip">{secret.type.replace('_', ' ')}</span>
+                      <span className="truncate font-mono text-[11px] text-ink-3">
+                        {secret.file}:{secret.line}
+                      </span>
+                    </div>
+                  </div>
+                  {onFix && (
+                    <FixButton
+                      onClick={() =>
+                        onFix([secret], `GuardianAI: Remove Exposed Secret in ${secret.file}`)
+                      }
+                    />
+                  )}
+                </div>
+
+                <div className="mt-3 overflow-hidden rounded-[8px] border border-red-500/25 bg-red-500/[0.06]">
+                  <div className="border-b border-red-500/20 px-3 py-1.5">
+                    <span className="mono-label text-red-300/80">exposed value</span>
+                  </div>
+                  <code className="block overflow-x-auto px-3 py-2.5 font-mono text-[12px] text-red-200">
+                    {secret.value}
+                  </code>
+                </div>
+
+                <div className="mt-2.5 rounded-[8px] border border-line bg-surface-2 px-3 py-2.5">
+                  <span className="mono-label">secure storage</span>
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
+                    {secret.recommendation}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section icon={ShieldCheck} title="Secret management practices">
+        <ul className="divide-y divide-line">
+          {[
+            'Keep secrets in environment variables and ignore the env file in git.',
+            'Use a secret manager (AWS Secrets Manager, Azure Key Vault, HashiCorp Vault) where possible.',
+            'Rotate credentials on a schedule, at most every 90 days.',
+            'Prefer OAuth 2.0 or OpenID Connect over long-lived API keys.',
+            'Run git-secrets or TruffleHog in the CI pipeline to catch leaks before merge.',
+          ].map((tip, idx) => (
+            <li key={idx} className="flex items-start gap-3 px-4 py-2.5 text-[12px] text-ink-2">
+              <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-green-400" />
+              <span className="leading-relaxed">{tip}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </div>
+  );
+};
+
+export const PenTestView: React.FC<EngineViewProps> = ({ data, onFix }) => {
   const findings = data.pentestFindings || [];
   const compliance = data.compliance || [];
 
   return (
-    <div className="space-y-6">
-      {/* Pentest Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-red-950/50 border border-red-900 p-4 rounded-lg">
-          <div className="text-red-400 text-sm font-semibold uppercase">Total Findings</div>
-          <div className="text-3xl font-bold text-white mt-1">{findings.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Vulnerabilities</div>
-        </div>
-        <div className="bg-orange-950/50 border border-orange-900 p-4 rounded-lg">
-          <div className="text-orange-400 text-sm font-semibold uppercase">Critical</div>
-          <div className="text-3xl font-bold text-white mt-1">
-            {findings.filter(f => f.severity === 'CRITICAL').length}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">High priority</div>
-        </div>
-        <div className="bg-yellow-950/50 border border-yellow-900 p-4 rounded-lg">
-          <div className="text-yellow-400 text-sm font-semibold uppercase">Vulnerable</div>
-          <div className="text-3xl font-bold text-white mt-1">
-            {findings.filter(f => f.vulnerable).length}
-          </div>
-          <div className="text-xs text-slate-400 mt-1">Confirmed exploitable</div>
-        </div>
-        <div className="bg-blue-950/50 border border-blue-900 p-4 rounded-lg">
-          <div className="text-blue-400 text-sm font-semibold uppercase">Compliance</div>
-          <div className="text-3xl font-bold text-white mt-1">{compliance.length}</div>
-          <div className="text-xs text-slate-400 mt-1">Standards checked</div>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <ViewHeader
+        eyebrow="pentest · exploit checks"
+        title="Penetration test findings"
+        meta="Each check pairs a payload with a proof. A confirmed result means the pattern shows the input can reach the sink."
+      />
 
-      {/* Penetration Test Findings */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <ShieldAlert className="text-orange-500" />
-          Penetration Testing Findings
-        </h2>
-        <div className="space-y-4">
-          {findings.map((finding) => (
-            <div key={finding.id} className="bg-slate-900 p-5 rounded-lg border border-slate-700">
-              <div className="flex justify-between items-start mb-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span className={`px-3 py-1 text-xs font-bold rounded ${
-                      finding.severity === 'CRITICAL' ? 'bg-red-600 text-white' :
-                      finding.severity === 'HIGH' ? 'bg-orange-600 text-white' :
-                      finding.severity === 'MEDIUM' ? 'bg-yellow-600 text-white' : 'bg-blue-600 text-white'
-                    }`}>
-                      {finding.severity}
-                    </span>
-                    <span className="text-xs bg-purple-900/50 text-purple-300 px-2 py-1 rounded">
-                      {finding.testType.replace('_', ' ')}
-                    </span>
+      <StatBand
+        items={[
+          { label: 'total findings', value: findings.length, note: 'vulnerabilities' },
+          {
+            label: 'critical',
+            value: findings.filter((f) => f.severity === 'CRITICAL').length,
+            note: 'high priority',
+            tone: findings.some((f) => f.severity === 'CRITICAL') ? 'text-red-300' : undefined,
+          },
+          {
+            label: 'confirmed',
+            value: findings.filter((f) => f.vulnerable).length,
+            note: 'exploitable',
+            tone: findings.some((f) => f.vulnerable) ? 'text-amber-400' : undefined,
+          },
+          { label: 'compliance sets', value: compliance.length, note: 'standards checked' },
+        ]}
+      />
+
+      <Section icon={Target} title="Exploit checks" meta={countLabel(findings.length, 'result')}>
+        {findings.length === 0 ? (
+          <Empty
+            icon={ShieldCheck}
+            title="No vulnerabilities found"
+            text="No exploit check matched an entry point in the files that were read."
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {findings.map((finding) => (
+              <li key={finding.id} className="px-4 py-3.5 sm:px-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className={`sev ${sevClass(finding.severity)}`}>{finding.severity}</span>
+                    <span className="chip">{finding.testType.replace('_', ' ')}</span>
                     {finding.vulnerable && (
-                      <span className="text-xs bg-red-900/50 text-red-300 px-2 py-1 rounded">
-                        ⚠️ EXPLOITABLE
-                      </span>
+                      <span className="sev sev-critical">exploitable</span>
                     )}
                   </div>
-                  
-                  <div className="grid grid-cols-2 gap-4 mb-3 text-sm">
-                    <div>
-                      <span className="text-slate-500">Endpoint:</span>
-                      <p className="text-white font-mono">{finding.endpoint}</p>
-                    </div>
-                    <div>
-                      <span className="text-slate-500">Method:</span>
-                      <p className="text-white font-mono">{finding.method}</p>
-                    </div>
-                  </div>
-
-                  {finding.payload && (
-                    <div className="bg-slate-800/50 p-3 rounded border border-slate-700 mb-3">
-                      <div className="text-xs text-orange-400 font-semibold mb-1">🔥 Exploit Payload:</div>
-                      <code className="text-sm text-orange-300 font-mono">{finding.payload}</code>
-                    </div>
+                  {onFix && (
+                    <FixButton
+                      onClick={() =>
+                        onFix(
+                          [finding],
+                          `GuardianAI: Pentest Remediation for ${finding.endpoint}`
+                        )
+                      }
+                    />
                   )}
+                </div>
 
-                  <div className="bg-slate-800/50 p-3 rounded border border-slate-700 mb-3">
-                    <div className="text-xs text-yellow-400 font-semibold mb-1">📋 Proof of Concept:</div>
-                    <p className="text-sm text-slate-300">{finding.proof}</p>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-[8px] border border-line bg-canvas px-3 py-2">
+                    <dt className="mono-label">endpoint</dt>
+                    <dd className="mt-1 truncate font-mono text-[12px] text-ink-1">
+                      {finding.endpoint}
+                    </dd>
                   </div>
-
-                  <div className="bg-green-950/20 p-3 rounded border border-green-900">
-                    <div className="text-xs text-green-400 font-semibold mb-1">✅ Remediation:</div>
-                    <p className="text-sm text-slate-300">{finding.remediation}</p>
+                  <div className="rounded-[8px] border border-line bg-canvas px-3 py-2">
+                    <dt className="mono-label">method</dt>
+                    <dd className="mt-1 font-mono text-[12px] text-ink-1">{finding.method}</dd>
                   </div>
-                </div>
-              </div>
-            </div>
-          ))}
-          {findings.length === 0 && (
-            <div className="text-center py-8">
-              <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-              <p className="text-slate-400 text-lg">No vulnerabilities found in penetration testing!</p>
-            </div>
-          )}
-        </div>
-      </div>
+                </dl>
 
-      {/* Compliance Status */}
-      <div className="bg-slate-850 p-6 rounded-xl border border-slate-700">
-        <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-          <CheckCircle className="text-blue-500" />
-          Security Compliance Status
-        </h2>
-        <div className="space-y-3">
-          {compliance.map((item, idx) => (
-            <div key={idx} className="bg-slate-900 p-4 rounded-lg border border-slate-700 flex items-start gap-4">
-              <div className={`px-3 py-1 text-xs font-bold rounded ${
-                item.status === 'PASS' ? 'bg-green-600 text-white' :
-                item.status === 'WARNING' ? 'bg-yellow-600 text-white' : 'bg-red-600 text-white'
-              }`}>
-                {item.status}
-              </div>
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs bg-blue-900/50 text-blue-300 px-2 py-1 rounded">{item.standard}</span>
-                  <h3 className="text-white font-semibold">{item.requirement}</h3>
+                {finding.payload && (
+                  <div className="mt-2.5 overflow-hidden rounded-[8px] border border-amber-500/25 bg-amber-500/[0.06]">
+                    <div className="border-b border-amber-500/20 px-3 py-1.5">
+                      <span className="mono-label text-amber-300/80">payload</span>
+                    </div>
+                    <code className="block overflow-x-auto px-3 py-2.5 font-mono text-[12px] text-amber-200">
+                      {finding.payload}
+                    </code>
+                  </div>
+                )}
+
+                <div className="mt-2.5 rounded-[8px] border border-line bg-surface-2 px-3 py-2.5">
+                  <span className="mono-label">proof</span>
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-2">{finding.proof}</p>
                 </div>
-                <p className="text-sm text-slate-400 mb-2">{item.description}</p>
-                <div className="text-xs text-slate-500">
-                  <strong>Remediation:</strong> {item.remediation}
+
+                <div className="mt-2.5 border-l-2 border-green-400/50 pl-3">
+                  <span className="mono-label">remediation</span>
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-2">
+                    {finding.remediation}
+                  </p>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section icon={FileWarning} title="Compliance status" meta={countLabel(compliance.length, 'check')}>
+        {compliance.length === 0 ? (
+          <p className="px-4 py-6 text-[12px] text-ink-3">No compliance checks were run.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {compliance.map((item, idx) => (
+              <li key={idx} className="flex flex-wrap items-start gap-3 px-4 py-3 sm:px-5">
+                <span
+                  className={`sev ${
+                    item.status === 'PASS'
+                      ? 'sev-ok'
+                      : item.status === 'WARNING'
+                      ? 'sev-high'
+                      : 'sev-critical'
+                  }`}
+                >
+                  {item.status}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="chip">{item.standard}</span>
+                    <h3 className="text-[12.5px] font-medium text-ink-1">{item.requirement}</h3>
+                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-ink-2">{item.description}</p>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-3">
+                    <span className="mono-label mr-1.5">remediation</span>
+                    {item.remediation}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {findings.length > 0 && (
+        <p className="flex items-center gap-1.5 px-1 text-[11px] text-ink-3">
+          <AlertTriangle size={12} className="text-amber-500" />
+          A confirmed check is a strong signal, not a full exploit. Verify each one against the running
+          app before you close it.
+        </p>
+      )}
     </div>
   );
 };

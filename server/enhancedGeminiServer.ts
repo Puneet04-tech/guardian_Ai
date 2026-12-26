@@ -3,12 +3,12 @@
  * Integrates context reduction mechanics with existing Gemini CLI functionality
  */
 
-import { GoogleGenAI } from "@google/genai";
+import { generateText } from './llm.ts';
 import fetch from 'node-fetch';
 import { exec as _exec } from 'child_process';
 import { promisify } from 'util';
-import { ContextReductionEngine, CodeContext, CodeFile } from './contextReduction';
-import { RocketChatAnalyzer, RocketChatAnalysisResult } from './rocketChatAnalyzer';
+import { ContextReductionEngine, CodeContext, CodeFile } from './contextReduction.ts';
+import { RocketChatAnalyzer, RocketChatAnalysisResult } from './rocketChatAnalyzer.ts';
 
 const exec = promisify(_exec);
 
@@ -48,22 +48,12 @@ export interface ContextReductionReport {
   processingTime: number;
 }
 
-let genAI: any = null;
 console.log('Loaded enhanced geminiServer module with context reduction');
 
 // Initialize context reduction engines
 const contextEngine = new ContextReductionEngine();
 const rocketChatAnalyzer = new RocketChatAnalyzer();
 
-// Existing Gemini CLI integration
-const ensureGenAI = () => {
-  const key = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
-  if (!key) return null;
-  if (!genAI) {
-    genAI = new GoogleGenAI({ apiKey: key });
-  }
-  return genAI;
-};
 
 const USE_GEMINI_CLI = (process.env.USE_GEMINI_CLI === 'true' || process.env.VITE_USE_GEMINI_CLI === 'true');
 const GCLOUD_PROJECT = process.env.VITE_VERTEX_PROJECT_ID || process.env.VITE_GCLOUD_PROJECT || process.env.GCLOUD_PROJECT || '';
@@ -202,14 +192,21 @@ async function fetchRepositoryContext(repoUrl: string): Promise<CodeContext> {
       .catch(() => fetch(`${baseUrl}/git/trees/master?recursive=1`, { headers }).then(res => res.json()))
   ]);
 
+  // GitHub answers with an error object (401 bad credentials, 403 rate limit, 404) instead of a tree
+  const tree = (treeData as any)?.tree;
+  if (!Array.isArray(tree)) {
+    const reason = (treeData as any)?.message || (repoData as any)?.message || 'unexpected GitHub response';
+    throw new Error(`GitHub API unavailable for ${owner}/${repo}: ${reason}`);
+  }
+
   const files = await Promise.all(
-    treeData.tree
+    tree
       .filter((item: any) => item.type === 'blob')
       .slice(0, 100) // Limit for demo
       .map(async (item: any) => {
         try {
           const contentRes = await fetch(item.url, { headers });
-          const contentData = await contentRes.json();
+          const contentData: any = await contentRes.json();
           const content = atob(contentData.content);
           
           return {
@@ -234,7 +231,7 @@ async function fetchRepositoryContext(repoUrl: string): Promise<CodeContext> {
     dependencies: { nodes: new Map(), edges: new Map() },
     securityRelevance: buildSecurityRelevanceMap(validFiles),
     metadata: {
-      totalFiles: treeData.tree.length,
+      totalFiles: tree.length,
       languages: ['typescript', 'javascript'],
       framework: detectFramework(repoData),
       architecture: 'monorepo',
@@ -265,17 +262,9 @@ async function generateAnalysis(context: CodeContext, request: EnhancedAnalysisR
       }
     }
 
-    // Use SDK
-    const client = ensureGenAI();
-    if (!client) throw new Error("GEMINI_MISSING");
-
-    const response = await client.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: { temperature: 0.2, maxOutputTokens: 8192 }
-    });
-
-    return parseAnalysisResult(response.text || '');
+    // Groq when GROQ_API_KEY is set, Gemini otherwise.
+    const result = await generateText({ prompt, temperature: 0.2, maxOutputTokens: 8192 });
+    return parseAnalysisResult(result.text || '');
 
   } catch (error: any) {
     console.error('Analysis generation failed:', error);

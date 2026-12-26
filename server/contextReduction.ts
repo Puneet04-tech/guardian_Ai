@@ -109,7 +109,7 @@ export class ContextReductionEngine {
       originalSize: this.estimateTokens(fullContext.files),
       reducedSize: this.estimateTokens(optimizedContext),
       reductionRatio: this.calculateReductionRatio(fullContext.files, optimizedContext),
-      strategy: this.getAppliedStrategy(fullContext, optimizedContext),
+      strategy: this.getAppliedStrategy(fullContext.files, optimizedContext),
       metadata: fullContext.metadata
     };
 

@@ -5,6 +5,11 @@ import path from 'path';
 import { generateFixPatchServer } from './geminiServer.ts';
 import { callGeminiWithContextReduction, EnhancedAnalysisRequest } from './enhancedGeminiServer.ts';
 import { registerContextReductionRoutes } from './contextReductionRoutes.ts';
+import { registerAiProxy } from './aiProxy.ts';
+import { llmLabel } from './llm.ts';
+import { isSafeRepoPath } from './patchGuard.ts';
+import { auditRepo, fetchRepoFiles } from './repoAudit.ts';
+import { healthReport } from './health.ts';
 import autoscanStore from './autoscanStore.ts';
 import proposalStore, { Proposal } from './proposalStore.ts';
 import patchStore, { PatchRecord } from './patchStore.ts';
@@ -76,6 +81,7 @@ const GITHUB_TOKEN = getEnv(['GITHUB_TOKEN', 'VITE_GITHUB_TOKEN'], '');
 const SIGNING_KEY = getEnv(['SIGNING_KEY', 'VITE_SIGNING_KEY'], '');
 const SIGNER_ID = getEnv(['SIGNER_ID'], 'guardianai-server');
 const GEMINI_API_KEY = getEnv(['GEMINI_API_KEY', 'VITE_GEMINI_API_KEY'], '');
+const GROQ_API_KEY = getEnv(['GROQ_API_KEY'], '');
 const AUTO_PR = getEnvBool(['AUTO_PR', 'VITE_AGENT_AUTO_PR', 'VITE_AGENT_AUTO_PR'], true);
 // Simple RBAC / admin key for protecting sensitive endpoints
 const ADMIN_KEY = getEnv(['ADMIN_KEY', 'VITE_ADMIN_KEY'], '');
@@ -89,11 +95,58 @@ function requireAdmin(req: express.Request, res: express.Response, next: express
   if (typeof key === 'string' && key === ADMIN_KEY) return next();
   return res.status(403).json({ error: 'admin key missing or invalid' });
 }
+/** A patch is only written when it has a path and non-empty content. */
+const isWritablePatch = (edit: any) =>
+  Boolean(
+    edit &&
+      typeof edit.path === 'string' &&
+      isSafeRepoPath(edit.path) &&
+      typeof edit.updatedContent === 'string' &&
+      edit.updatedContent.trim()
+  );
+
+/**
+ * Findings for a patch run. The client usually sends the analysis result. When
+ * it sends nothing, the local engine reads the repository, so autofix still has
+ * a real target list instead of an empty prompt.
+ */
+async function findingsFor(repoUrl: string, provided: any) {
+  if (Array.isArray(provided) && provided.length > 0) return provided;
+  if (!GITHUB_TOKEN) return [];
+  try {
+    const audit = await auditRepo(repoUrl, GITHUB_TOKEN);
+    if (audit.order.length > 0) {
+      console.log(`[autofix] ${audit.order.length} finding(s) from the local engine on ${audit.repo}`);
+    }
+    return audit.order;
+  } catch (err: any) {
+    console.warn('[autofix] local repo audit skipped:', err?.message || err);
+    return [];
+  }
+}
+
+/** Turn upstream SDK/GitHub failures into something a user can act on. */
+function describeUpstreamError(err: any): string {
+  const raw = String(err?.message || err || 'Server error');
+  if (/API_KEY_INVALID|API key not valid|Invalid API Key|invalid_api_key|Unauthorized/i.test(raw)) {
+    return 'The model provider rejected the server key. Set a valid GROQ_API_KEY (or GEMINI_API_KEY) in .env.local and restart the server.';
+  }
+  if (/model.*(decommissioned|does not exist|not found)/i.test(raw)) {
+    return 'The model id is not served. Set GROQ_MODEL in .env.local to a current id such as openai/gpt-oss-120b and restart the server.';
+  }
+  if (/Bad credentials/i.test(raw)) {
+    return 'GitHub token is invalid or expired. Set a valid GITHUB_TOKEN in .env.local and restart the server.';
+  }
+  return raw.length > 400 ? `${raw.slice(0, 400)}…` : raw;
+}
+
 const REQUIRE_APPROVAL = getEnvBool(['REQUIRE_APPROVAL', 'VITE_AGENT_REQUIRE_APPROVAL'], false);
 const AUTOSCAN_INTERVAL_MIN = getEnvNumber(['AUTOSCAN_INTERVAL_MIN', 'VITE_AGENT_SCAN_INTERVAL'], 60);
 const AUTOSCAN_REPOS_RAW = getEnv(['AUTOSCAN_REPOS', 'VITE_AGENT_AUTOSCAN_REPOS'], '');
 const AUTOSCAN_REPOS = AUTOSCAN_REPOS_RAW ? AUTOSCAN_REPOS_RAW.split(',').map(s => s.trim()).filter(Boolean) : [];
-const DEMO_FALLBACK = getEnvBool(['DEMO_FALLBACK', 'VITE_DEMO_FALLBACK'], true);
+// Off by default: a quota error must never commit a demo file to a real repo.
+// The UI has an explicit "Use demo edits" action instead.
+const DEMO_FALLBACK = getEnvBool(['DEMO_FALLBACK', 'VITE_DEMO_FALLBACK'], false);
 
 if (!GITHUB_TOKEN) {
   console.warn('Warning: GITHUB_TOKEN not set. PR creation will fail without it.\nSet GITHUB_TOKEN in your environment or place VITE_GITHUB_TOKEN in .env.local (server loads .env.local for dev).');
@@ -162,12 +215,12 @@ async function createPullRequest(owner: string, repo: string, head: string, base
 }
 
 app.post('/autofix', async (req, res) => {
-  const { repoUrl, edits, prTitle, prBody, dryRun } = req.body;
+  const { repoUrl, edits, prTitle, prBody, dryRun, findings } = req.body;
   if (!repoUrl) return res.status(400).json({ error: 'repoUrl required' });
 
   try {
     // Helper to fetch/generate patches with quota/error handling
-    async function getPatchesOrThrow(repoUrl: string, providedEdits: any, source: PatchRecord['source'] = 'dry-run') {
+    async function getPatchesOrThrow(repoUrl: string, providedEdits: any, source: PatchRecord['source'] = 'dry-run', providedFindings: any[] = []) {
       if (providedEdits && Array.isArray(providedEdits) && providedEdits.length > 0) {
         // Persist provided edits as a patch record for auditing
         const id = `patch-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
@@ -175,7 +228,7 @@ app.post('/autofix', async (req, res) => {
         return providedEdits;
       }
       try {
-        const patches = await generateFixPatchServer(repoUrl, [], GITHUB_TOKEN);
+        const patches = await generateFixPatchServer(repoUrl, providedFindings || [], GITHUB_TOKEN);
         // Persist generated patches for auditing
         const id = `patch-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
         await patchStore.addPatch({ id, repoUrl, patches, createdAt: new Date().toISOString(), source, demoFallback: false });
@@ -217,7 +270,7 @@ app.post('/autofix', async (req, res) => {
 
     // If dryRun requested, generate patches server-side and return without creating PR
     if (dryRun) {
-      const patches = await getPatchesOrThrow(repoUrl, edits);
+      const patches = await getPatchesOrThrow(repoUrl, edits, 'dry-run', await findingsFor(repoUrl, findings));
       if ((patches as any)?._demoFallback) {
         return res.json({ dryRun: true, edits: patches, demoFallback: true, retryAfter: (patches as any)._retryAfter || 10 });
       }
@@ -225,7 +278,7 @@ app.post('/autofix', async (req, res) => {
     }
 
     // Generation flow: create a proposal (requires approval) or create PR directly
-    const patches = await getPatchesOrThrow(repoUrl, edits);
+    const patches = (await getPatchesOrThrow(repoUrl, edits, 'manual-scan', await findingsFor(repoUrl, findings))).filter(isWritablePatch);
 
     if (!patches || patches.length === 0) return res.json({ message: 'No fixes proposed.', noPatches: true });
 
@@ -270,12 +323,14 @@ app.post('/autofix', async (req, res) => {
     } catch (e) {}
     return res.json(pr);
   } catch (err: any) {
-    console.error('Autofix server error:', err);
-    // Surface quota errors as 429 with structured info so frontend can react
+    console.error('Autofix error:', err);
     if (err && err.message === 'QuotaExceeded') {
-      return res.status(429).json({ error: err.original?.message || String(err.original || err), quotaExceeded: true, retryAfter: err.retryAfter || 10, message: 'Gemini quota exceeded. Please retry after the specified delay or use demo edits.' });
+      return res.status(429).json({ error: err.original?.message || String(err.original || err), quotaExceeded: true, retryAfter: err.retryAfter || 10, message: 'Model quota exceeded.' });
     }
-    return res.status(500).json({ error: err.message || String(err) });
+    if (/rate limit|429/i.test(String(err?.message || ''))) {
+      return res.status(429).json({ error: describeUpstreamError(err), quotaExceeded: true, retryAfter: 10, message: 'The model provider rate limit was reached. Retry shortly.' });
+    }
+    return res.status(500).json({ error: describeUpstreamError(err) });
   }
 });
 
@@ -332,8 +387,6 @@ app.post('/proposals/:id/approve', async (req, res) => {
     return res.status(500).json({ error: err.message || String(err) });
   }
 });
-
-
 
 // Software Composition Analysis (SCA) endpoint - inspects package.json and compares dependency versions against npm registry
 app.post('/sca', async (req, res) => {
@@ -418,19 +471,19 @@ app.post('/iac-scan', async (req, res) => {
   return res.json(sample);
 });
 app.post('/scan', async (req, res) => {
-  const { repoUrl, prTitle, prBody, dryRun, edits } = req.body;
+  const { repoUrl, prTitle, prBody, dryRun, edits, findings } = req.body;
   if (!repoUrl) return res.status(400).json({ error: 'repoUrl required' });
 
   try {
     // Use helper to get patches and handle quota errors
-    async function getPatchesOrThrow(repoUrl: string, providedEdits?: any) {
+    async function getPatchesOrThrow(repoUrl: string, providedEdits?: any, providedFindings: any[] = []) {
       if (providedEdits && Array.isArray(providedEdits) && providedEdits.length > 0) {
         const id = `patch-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
         await patchStore.addPatch({ id, repoUrl, patches: providedEdits, createdAt: new Date().toISOString(), source: 'manual-scan', demoFallback: false });
         return providedEdits;
       }
       try {
-        const patches = await generateFixPatchServer(repoUrl, [], GITHUB_TOKEN);
+        const patches = await generateFixPatchServer(repoUrl, providedFindings || [], GITHUB_TOKEN);
         const id = `patch-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
         await patchStore.addPatch({ id, repoUrl, patches, createdAt: new Date().toISOString(), source: 'manual-scan', demoFallback: false });
         return patches;
@@ -466,7 +519,7 @@ app.post('/scan', async (req, res) => {
     }
 
     if (dryRun) {
-      const patches = await getPatchesOrThrow(repoUrl, edits);
+      const patches = await getPatchesOrThrow(repoUrl, edits, await findingsFor(repoUrl, findings));
       if ((patches as any)?._demoFallback) {
         return res.json({ dryRun: true, edits: patches, demoFallback: true, retryAfter: (patches as any)._retryAfter || 10 });
       }
@@ -481,7 +534,7 @@ app.post('/scan', async (req, res) => {
     const owner = match[1];
     const repo = match[2];
 
-    const patches = await getPatchesOrThrow(repoUrl, edits);
+    const patches = (await getPatchesOrThrow(repoUrl, edits, await findingsFor(repoUrl, findings))).filter(isWritablePatch);
     if (!patches || patches.length === 0) return res.json({ message: 'No fixes proposed.', noPatches: true });
 
     const branchNameBase = `guardianai-autofix-${Date.now()}`;
@@ -518,9 +571,12 @@ app.post('/scan', async (req, res) => {
   } catch (err: any) {
     console.error('Manual scan error:', err);
     if (err && err.message === 'QuotaExceeded') {
-      return res.status(429).json({ error: err.original?.message || String(err.original || err), quotaExceeded: true, retryAfter: err.retryAfter || 10, message: 'Gemini quota exceeded. Please retry after the specified delay or use demo edits.' });
+      return res.status(429).json({ error: err.original?.message || String(err.original || err), quotaExceeded: true, retryAfter: err.retryAfter || 10, message: 'Model quota exceeded. Retry after the delay, or use demo edits.' });
     }
-    return res.status(500).json({ error: err.message || String(err) });
+    if (/rate limit|429/i.test(String(err?.message || ''))) {
+      return res.status(429).json({ error: describeUpstreamError(err), quotaExceeded: true, retryAfter: 10, message: 'The model provider rate limit was reached. Retry shortly.' });
+    }
+    return res.status(500).json({ error: describeUpstreamError(err) });
   }
 });
 
@@ -681,37 +737,6 @@ app.get('/patches/:id', async (req, res) => {
   return res.json({ patch: p });
 });
 
-// Stream a ZIP containing selected patches (ids comma-separated) or all patches if none specified
-app.get('/patches/download-zip', async (req, res) => {
-  try {
-    const ids = typeof req.query.ids === 'string' ? (req.query.ids as string).split(',').map(s => s.trim()).filter(Boolean) : null;
-    const all = await patchStore.listPatches();
-    const toInclude = ids && ids.length > 0 ? all.filter(p => ids.includes(p.id)) : all;
-
-    const filename = `guardianai-patches-${new Date().toISOString().slice(0,10)}.zip`;
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Type', 'application/zip');
-
-    const archive = archiver('zip', { zlib: { level: 9 } });
-    archive.on('error', (err: any) => {
-      console.error('Archive error', err);
-      try { res.status(500).json({ error: 'Failed to create archive' }); } catch(e){}
-    });
-
-    // Pipe archive to response
-    archive.pipe(res);
-
-    for (const p of toInclude) {
-      archive.append(JSON.stringify(p, null, 2), { name: `${p.id}.json` });
-    }
-
-    await archive.finalize();
-  } catch (e: any) {
-    console.error('Failed to create ZIP', e);
-    return res.status(500).json({ error: 'Failed to create ZIP' });
-  }
-});
-
 // CI integration: create a GitHub check run for CI-based reporting (admin-only)
 app.post('/ci/check-run', requireAdmin, async (req, res) => {
   const { owner, repo, head_sha, name = 'GuardianAI Scan', status = 'completed', conclusion = 'neutral', output } = req.body || {};
@@ -811,10 +836,46 @@ app.post('/ci/check-run', requireAdmin, async (req, res) => {
   setInterval(runAutoscanOnce, Math.max(1, AUTOSCAN_INTERVAL_MIN) * 60 * 1000);
 })();
 
-const port = process.env.PORT || 4002;
+// Resolve the listen port defensively: an empty or 0 PORT (common in hosting shells)
+// would otherwise bind a random port and break the Vite proxy at http://localhost:4002.
+const requestedPort = Number(process.env.PORT);
+const port = Number.isInteger(requestedPort) && requestedPort > 0 && requestedPort < 65536 ? requestedPort : 4002;
+
+// Health + repository input for the local engine
+app.get('/health', async (req, res) => {
+  try {
+    return res.json(await healthReport(GITHUB_TOKEN, req.query.fresh === '1', req.query.quick === '1'));
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || String(err) });
+  }
+});
+
+app.post('/repo-files', async (req, res) => {
+  const { repoUrl } = req.body || {};
+  if (!repoUrl) return res.status(400).json({ error: 'repoUrl required' });
+  try {
+    return res.json(await fetchRepoFiles(String(repoUrl), GITHUB_TOKEN));
+  } catch (err: any) {
+    return res.status(502).json({ error: describeUpstreamError(err) });
+  }
+});
+
+app.post('/repo-audit', async (req, res) => {
+  const { repoUrl } = req.body || {};
+  if (!repoUrl) return res.status(400).json({ error: 'repoUrl required' });
+  try {
+    return res.json(await auditRepo(String(repoUrl), GITHUB_TOKEN));
+  } catch (err: any) {
+    return res.status(502).json({ error: describeUpstreamError(err) });
+  }
+});
 
 // Register context reduction routes
 registerContextReductionRoutes(app);
+
+// Proxy the model + GitHub so no credential ever reaches the browser bundle
+registerAiProxy(app, { githubToken: GITHUB_TOKEN });
+console.log(`Model provider: ${llmLabel()}`);
 
 app.listen(port, () => console.log(`Autofix server running on http://localhost:${port}`));
 

@@ -1,5 +1,5 @@
 {
-  "name": "CodeIntel AI",
-  "description": "A unified code intelligence platform offering architectural reasoning, bug prediction, cost optimization, and data lineage visualization.",
+  "name": "GuardianAI",
+  "description": "An autonomous AI security engineer offering OWASP vulnerability scanning, secret detection, penetration testing, bug prediction, architecture and cost analysis, and data lineage visualization.",
   "requestFramePermissions": []
 }

@@ -19,11 +19,8 @@ export default defineConfig(({ mode }) => {
         }
       },
       plugins: [react()],
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GITHUB_TOKEN': JSON.stringify(env.GITHUB_TOKEN || '')
-      },
+      // No credentials are defined/inlined into the client bundle. Gemini and
+      // GitHub calls are proxied by the Express API (server/aiProxy.ts).
       resolve: {
         alias: {
           '@': path.resolve(__dirname, '.'),

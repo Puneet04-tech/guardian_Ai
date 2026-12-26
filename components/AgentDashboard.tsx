@@ -1,35 +1,110 @@
 import React, { useState } from "react";
-import { motion } from "framer-motion";
-import { CheckCircle, Github, Rocket, Sparkles } from "lucide-react";
-import AutoscanManager from './AutoscanManager';
+import {
+  ArrowRight,
+  Bot,
+  Bug,
+  Cpu,
+  DollarSign,
+  FileCode2,
+  GitCommit,
+  GitPullRequest,
+  Network,
+  Play,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Target,
+  Timer,
+  Lock,
+  X,
+} from "lucide-react";
+import AutoscanManager from "./AutoscanManager";
+import { countLabel } from "../lib/format";
+import { EngineType } from "../types";
 
-// Simple modal component
-const Modal: React.FC<{ open: boolean; onClose: () => void; title?: string }> = ({ open, onClose, title, children }) => {
+type ModalProps = {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  meta?: string;
+  footer?: React.ReactNode;
+  children?: React.ReactNode;
+};
+
+const Modal: React.FC<ModalProps> = ({ open, onClose, title, meta, footer, children }) => {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-[#0b1220] rounded-xl shadow-2xl max-w-3xl w-full p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h4 className="text-lg font-bold">{title}</h4>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">Close</button>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col border border-line-2 bg-surface"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-ink-1">{title}</h4>
+            {meta && <p className="mono-label mt-0.5 truncate">{meta}</p>}
+          </div>
+          <button onClick={onClose} className="btn btn-quiet px-2" aria-label="Close dialog">
+            <X size={15} />
+          </button>
         </div>
-        <div className="max-h-[60vh] overflow-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+        {footer && <div className="border-t border-line px-4 py-3">{footer}</div>}
       </div>
     </div>
   );
 };
 
+const EngineRow = ({
+  index,
+  icon: Icon,
+  name,
+  note,
+  engine,
+  onSelect,
+}: {
+  key?: React.Key;
+  index: string;
+  icon: any;
+  name: string;
+  note: string;
+  engine: EngineType;
+  onSelect?: (engine: EngineType) => void;
+}) => (
+  <button
+    onClick={() => onSelect?.(engine)}
+    className="group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-2"
+  >
+    <span className="w-6 shrink-0 font-mono text-[10px] tabular-nums text-ink-3">{index}</span>
+    <Icon size={14} className="shrink-0 text-ink-3 group-hover:text-amber-500" />
+    <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2 group-hover:text-ink-1">{name}</span>
+    <span className="hidden shrink-0 truncate text-[11px] text-ink-3 sm:block">{note}</span>
+    <ArrowRight
+      size={13}
+      className="shrink-0 text-transparent transition-colors group-hover:text-amber-500"
+      aria-hidden="true"
+    />
+  </button>
+);
+
 const AgentDashboard = (props: any) => {
+  const runtime = props?.runtime as { provider?: string; model?: string } | null | undefined;
+  const hasModel = Boolean(runtime?.provider && runtime.provider !== "none");
+  const runtimeLabel = hasModel ? `${runtime?.provider} · ${runtime?.model}` : "local engine";
   const [repoUrl, setRepoUrl] = useState("");
-  // If parent passes a repoUrl prop, use it as initial value
   React.useEffect(() => {
     if (props && props.repoUrl) setRepoUrl(props.repoUrl);
   }, [props && props.repoUrl]);
-  const [agentMode, setAgentMode] = useState("manual");
-  const [nextScanIn] = useState(15);
-  const [totalScansToday] = useState(0);
-  const [currentTime, setCurrentTime] = useState(new Date());
+
+  const [agentMode, setAgentMode] = useState<string>(props?.agentMode === "autonomous" ? "autonomous" : "manual");
   const [autoscanOpen, setAutoscanOpen] = useState(false);
+  const [currentTime, setCurrentTime] = useState(new Date());
 
   React.useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -39,30 +114,38 @@ const AgentDashboard = (props: any) => {
   const [autofixLoading, setAutofixLoading] = useState(false);
   const [autofixResults, setAutofixResults] = useState<{ path: string; updatedContent: string; summary?: string }[] | null>(null);
   const [autofixModalOpen, setAutofixModalOpen] = useState(false);
+  const [autofixError, setAutofixError] = useState<string | null>(null);
   const [prLoading, setPrLoading] = useState(false);
   const [prUrl, setPrUrl] = useState<string | null>(null);
   const [prModalOpen, setPrModalOpen] = useState(false);
   const [prOptionsOpen, setPrOptionsOpen] = useState(false);
-  const [prBase, setPrBase] = useState<string>('');
-  const [prTitleInput, setPrTitleInput] = useState<string>('');
-  const [prBodyInput, setPrBodyInput] = useState<string>('');
+  const [prBase, setPrBase] = useState<string>("");
+  const [prTitleInput, setPrTitleInput] = useState<string>("");
+  const [prBodyInput, setPrBodyInput] = useState<string>("");
+  const [prError, setPrError] = useState<string | null>(null);
 
   const runAutofixDryRun = async () => {
-    if (!repoUrl) return alert('Please enter a repository URL first.');
+    if (!repoUrl) return alert("Please enter a repository URL first.");
     try {
       setAutofixLoading(true);
       setAutofixResults(null);
-      const res = await fetch('/api/autofix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repoUrl, dryRun: true }) });
+      setAutofixError(null);
+      const res = await fetch("/api/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoUrl, dryRun: true }),
+      });
       if (!res.ok) {
         const t = await res.text();
-        throw new Error(t || 'Server error');
+        throw new Error(t || "Server error");
       }
       const data = await res.json();
       setAutofixResults(data.edits || []);
       setAutofixModalOpen(true);
     } catch (e: any) {
-      console.error('Autofix failed', e);
-      alert('Autofix failed: ' + (e.message || e));
+      console.error("Autofix failed", e);
+      setAutofixError(e.message || String(e));
+      setAutofixModalOpen(true);
     } finally {
       setAutofixLoading(false);
     }
@@ -70,348 +153,434 @@ const AgentDashboard = (props: any) => {
 
   const downloadEdits = () => {
     if (!autofixResults) return;
-    const zip = autofixResults.map(e => `--- ${e.path} ---\n${e.updatedContent}\n\n`).join('\n');
-    const blob = new Blob([zip], { type: 'text/plain' });
+    const zip = autofixResults.map((e) => `--- ${e.path} ---\n${e.updatedContent}\n\n`).join("\n");
+    const blob = new Blob([zip], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = 'autofix-results.txt';
+    a.download = "autofix-results.txt";
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
 
+  const openPrOptions = () => {
+    if (!repoUrl) return alert("Please enter a repository URL first.");
+    setPrError(null);
+    setPrBase("");
+    setPrTitleInput(`GuardianAI: Automated Fixes ${new Date().toISOString().split("T")[0]}`);
+    setPrBodyInput("Proposed fixes generated by GuardianAI autonomous patch generator.");
+    setPrOptionsOpen(true);
+  };
+
+  const createPr = async () => {
+    try {
+      setPrLoading(true);
+      setPrUrl(null);
+      setPrError(null);
+      const body: any = { repoUrl, dryRun: false };
+      if (prTitleInput) body.prTitle = prTitleInput;
+      if (prBodyInput) body.prBody = prBodyInput;
+      if (prBase) body.prBase = prBase;
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text || "Server error");
+      let data: any = {};
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
+      const pr = data.pr || data;
+      const url = pr?.html_url || pr?.url || null;
+      if (url) {
+        setPrUrl(url);
+        setPrOptionsOpen(false);
+        setPrModalOpen(true);
+      } else {
+        setPrError("The scan completed but no pull-request URL was returned. Check the server log.");
+      }
+    } catch (e: any) {
+      console.error("Create PR failed", e);
+      setPrError(e.message || String(e));
+    } finally {
+      setPrLoading(false);
+    }
+  };
+
+  const createPrFromEdits = async () => {
+    if (!autofixResults) return;
+    try {
+      const res = await fetch("/api/autofix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoUrl, edits: autofixResults }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      const url = data.html_url || data.pr?.html_url || null;
+      if (url) {
+        setAutofixModalOpen(false);
+        setPrUrl(url);
+        setPrModalOpen(true);
+      } else {
+        setAutofixError("No pull-request URL returned. " + JSON.stringify(data).slice(0, 200));
+      }
+    } catch (err: any) {
+      setAutofixError(err.message || String(err));
+    }
+  };
+
+  const scanned = Boolean(props?.isAgentActive);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#101628] via-[#181f36] to-[#232a45] text-white flex flex-col items-center justify-start p-0">
-      {/* Header */}
-      <header className="w-full py-10 flex flex-col items-center bg-[#101628] shadow-lg">
-        <h1 className="text-6xl font-extrabold tracking-tight mb-2 text-blue-400 drop-shadow-lg">GuardianAI</h1>
-        <p className="text-xl font-medium text-gray-200 mb-2">Your 24/7 Autonomous Security Engineer</p>
-        <p className="text-md text-blue-200 mb-2">Powered by Google ADK + Vertex AI</p>
-        <div className="flex gap-6 text-lg mt-2">
-          <span className="flex items-center gap-1">🛡️ <span>24/7 Protection</span></span>
-          <span className="flex items-center gap-1">🔍 <span>100+ Vulnerability Patterns</span></span>
-          <span className="flex items-center gap-1">🤖 <span>Self-Learning AI</span></span>
+    <div className="space-y-4">
+      {/* identity strip */}
+      <section className="panel">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-4 py-4 sm:px-5">
+          <div className="min-w-0">
+            <p className="mono-label">workspace</p>
+            <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-ink-1 sm:text-[22px]">
+              Security operations
+            </h1>
+            <p className="mt-1 truncate font-mono text-xs text-ink-3">
+              {repoUrl.replace("https://github.com/", "") || "no repository selected"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="chip">
+              <span className={`h-1.5 w-1.5 rounded-full ${scanned ? "bg-amber-500" : "bg-green-400"}`} />
+              {scanned ? "scanning" : "engine idle"}
+            </span>
+            <span className="chip">{agentMode === "autonomous" ? "autonomous" : "manual"}</span>
+            <span className="chip" title="Configured model provider">{runtimeLabel}</span>
+          </div>
         </div>
-        <div className="mt-4">
-          <button onClick={() => setAutoscanOpen(true)} className="px-3 py-1 bg-blue-600 rounded-md text-sm">Manage Autoscan</button>
-        </div>
-      </header>
+      </section>
 
-      {/* Main Card */}
-      <main className="w-full flex flex-col items-center mt-12">
-        <div className="bg-[#181f36] rounded-2xl shadow-2xl p-10 max-w-2xl w-full border border-blue-900">
-          <h2 className="text-3xl font-bold mb-4 text-blue-300 flex items-center gap-2">
-            <span>🔗</span> Connect Repository
-          </h2>
-          <p className="mb-4 text-gray-300">Enter a public GitHub URL for AI-powered analysis</p>
-          <div className="flex gap-2 mb-6">
-            <input
-              className="px-4 py-3 rounded-lg bg-[#232a45] text-white w-full border border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-lg"
-              type="text"
-              placeholder="https://github.com/username/repo"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-            />
-            <button
-              className={`bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded-lg text-white font-bold text-lg transition-all duration-150 ${!repoUrl ? 'opacity-50 cursor-not-allowed' : ''}`}
-              disabled={!repoUrl}
-            >
-              Analyze
-            </button>
-            <button
-              onClick={runAutofixDryRun}
-              className={`bg-emerald-600 hover:bg-emerald-700 px-4 py-3 rounded-lg text-white font-semibold text-md transition-all duration-150 ${!repoUrl ? 'opacity-50 cursor-not-allowed' : ''}`}
-              disabled={!repoUrl || autofixLoading}
-            >
-              {autofixLoading ? 'Running...' : 'Run Autofix (Dry-run)'}
-            </button>
-            <button
-              onClick={() => {
-                if (!repoUrl) return alert('Please enter a repository URL first.');
-                // Prefill modal fields from repoUrl
-                const repoPath = repoUrl.replace('https://github.com/', '').split('/').slice(0,2).join('/');
-                setPrBase('');
-                setPrTitleInput(`GuardianAI: Automated Fixes ${new Date().toISOString().split('T')[0]}`);
-                setPrBodyInput('Proposed fixes generated by GuardianAI autonomous patch generator.');
-                setPrOptionsOpen(true);
-              }}
-              className={`bg-blue-600 hover:bg-blue-700 px-4 py-3 rounded-lg text-white font-semibold text-md transition-all duration-150 ${!repoUrl ? 'opacity-50 cursor-not-allowed' : ''}`}
-              disabled={!repoUrl || prLoading}
-            >
-              {prLoading ? 'Creating...' : 'Create PR (Demo)'}
-            </button>
+      <div className="grid gap-4 lg:grid-cols-12">
+        {/* new analysis */}
+        <section className="panel lg:col-span-7">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold text-ink-1">New analysis</h2>
+            <span className="mono-label">github · public</span>
           </div>
-          <div className="flex items-center gap-3 mb-4">
-            <label className="font-semibold text-gray-200">Agent Mode:</label>
-            <select
-              className="bg-[#232a45] text-white px-3 py-2 rounded-lg border border-blue-700 text-md"
-              value={agentMode}
-              onChange={(e) => setAgentMode(e.target.value)}
-            >
-              <option value="manual">Manual Scan</option>
-              <option value="auto">Autonomous</option>
-            </select>
-          </div>
-          <div className="flex gap-6 text-md text-blue-200 mt-2">
-            <span>⚡ ADK Agent</span>
-            <span>• Vertex AI</span>
-            <span>• 100+ Patterns</span>
-          </div>
-        </div>
 
-        {/* Status Card */}
-        <div className="mt-10 max-w-2xl w-full flex flex-col items-center">
-          <div className="bg-[#232a45] rounded-xl p-6 w-full shadow-lg border border-blue-900 flex flex-col items-center">
-            <h3 className="text-xl font-bold text-blue-300 mb-2 flex items-center gap-2">
-              <span>🟢</span> Agent Status
-            </h3>
-            <p className="text-md text-gray-200 mb-2">GuardianAI is online and ready to analyze your repository.</p>
-            <div className="flex gap-4 text-sm text-gray-400">
-              <span>Last scan: <span className="text-green-400">Never</span></span>
-              <span>Mode: <span className="text-blue-400">{agentMode === "auto" ? "Autonomous" : "Manual"}</span></span>
+          <div className="px-4 py-4 sm:px-5">
+            <label htmlFor="dash-repo-url" className="mono-label block">
+              repository url
+            </label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="dash-repo-url"
+                type="url"
+                inputMode="url"
+                className="field font-mono sm:flex-1"
+                placeholder="https://github.com/owner/repo"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && props?.onAnalyze?.(repoUrl)}
+              />
+              <button
+                onClick={() => props?.onAnalyze?.(repoUrl)}
+                disabled={!repoUrl}
+                className="btn btn-primary h-9 sm:w-28"
+              >
+                Analyze <ArrowRight size={14} />
+              </button>
             </div>
-          </div>
-        </div>
 
-        {/* Repository Info */}
-        {repoUrl && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="bg-slate-900/50 rounded-2xl p-6 border border-slate-700/50 mt-8"
-          >
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-slate-800 rounded-xl">
-                  <Github className="w-6 h-6 text-slate-400" />
-                </div>
-                <div>
-                  <h3 className="text-white font-semibold mb-1">Monitored Repository</h3>
-                  <p className="text-blue-400 text-sm font-mono">{repoUrl.replace('https://github.com/', '')}</p>
-                  <p className="text-slate-500 text-xs mt-1">
-                    Last scanned: {currentTime.toLocaleTimeString()}
-                  </p>
-                </div>
+            <div className="mt-4">
+              <span className="mono-label">scan mode</span>
+              <div className="mt-1.5 grid grid-cols-2 gap-px border border-line bg-line">
+                <button
+                  onClick={() => setAgentMode("manual")}
+                  aria-pressed={agentMode === "manual"}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs transition-colors ${
+                    agentMode === "manual" ? "bg-surface-3 text-ink-1" : "bg-canvas text-ink-3 hover:text-ink-1"
+                  }`}
+                >
+                  <Play size={12} /> Manual
+                </button>
+                <button
+                  onClick={() => setAgentMode("autonomous")}
+                  aria-pressed={agentMode === "autonomous"}
+                  className={`flex items-center justify-center gap-1.5 px-3 py-2 text-xs transition-colors ${
+                    agentMode === "autonomous" ? "bg-surface-3 text-ink-1" : "bg-canvas text-ink-3 hover:text-ink-1"
+                  }`}
+                >
+                  <Timer size={12} /> Autonomous 24/7
+                </button>
               </div>
-              {agentMode === 'auto' && (
-                <div className="text-right">
-                  <p className="text-xs text-slate-400 mb-1">Continuous Monitoring</p>
-                  <div className="flex items-center gap-2">
-                    <motion.div
-                      animate={{ scale: [1, 1.2, 1] }}
-                      transition={{ duration: 2, repeat: Infinity }}
-                      className="w-2 h-2 bg-green-400 rounded-full"
-                    />
-                    <span className="text-sm text-green-400 font-semibold">Every {nextScanIn} minutes</span>
-                  </div>
-                </div>
-              )}
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-3">
+                Manual mode runs a single pass. Autonomous mode re-scans on an interval and records every patch it
+                proposes.
+              </p>
             </div>
-          </motion.div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+              <button onClick={runAutofixDryRun} disabled={!repoUrl || autofixLoading} className="btn">
+                <FileCode2 size={14} />
+                {autofixLoading ? "Running dry run…" : "Autofix dry run"}
+              </button>
+              <button onClick={openPrOptions} disabled={!repoUrl || prLoading} className="btn btn-quiet">
+                <GitPullRequest size={14} />
+                {prLoading ? "Creating…" : "Create PR"}
+              </button>
+              <button onClick={() => setAutoscanOpen(true)} className="btn btn-quiet">
+                <Cpu size={14} /> Autoscan
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* agent status */}
+        <section className="panel lg:col-span-5">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <h2 className="text-[13px] font-semibold text-ink-1">Agent status</h2>
+            <ShieldCheck size={14} className="text-green-400" />
+          </div>
+
+          <div className="px-4 py-4 sm:px-5">
+            <div className="flex items-baseline gap-2">
+              <span className="metric text-2xl font-semibold text-ink-1">
+                {agentMode === "autonomous" ? "Monitoring" : "Ready"}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-3">
+              {agentMode === "autonomous"
+                ? `Re-scanning every ${props?.nextScanIn ?? 0} minutes.`
+                : "Idle until the next manual pass."}
+            </p>
+
+            <dl className="mt-4 divide-y divide-line border-t border-line text-xs">
+              {[
+                ["last scan", props?.totalScansToday ? currentTime.toLocaleTimeString() : "never"],
+                ["scans today", String(props?.totalScansToday ?? 0)],
+                ["interval", `${props?.nextScanIn ?? 0}m`],
+                ["runtime", hasModel ? String(runtime?.provider) : "local engine"],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3 py-1.5">
+                  <dt className="text-ink-3">{label}</dt>
+                  <dd className="metric text-ink-2">{value}</dd>
+                </div>
+              ))}
+            </dl>
+
+            <p className="mt-3 text-[11px] leading-relaxed text-ink-3">
+              {hasModel
+                ? `Pattern rules run locally. Model calls use ${runtimeLabel} through the server proxy.`
+                : "Local engine only. Pattern rules run here. Set GROQ_API_KEY, GEMINI_API_KEY or Vertex AI env vars in .env.local to add model review."}
+            </p>
+          </div>
+        </section>
+      </div>
+
+      {/* engine index */}
+      <section className="panel overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+          <h2 className="text-[13px] font-semibold text-ink-1">Engines</h2>
+          <span className="mono-label">10 available</span>
+        </div>
+        <div className="grid divide-y divide-line sm:grid-cols-2 sm:divide-y-0">
+          <div className="divide-y divide-line sm:border-r sm:border-line">
+            {[
+              { icon: Target, name: "ThreatHunter", note: "owasp top 10", engine: EngineType.THREATHUNTER },
+              { icon: Lock, name: "SecureVault", note: "secrets & keys", engine: EngineType.SECUREVAULT },
+              { icon: Shield, name: "PenTest", note: "exploit checks", engine: EngineType.PENTEST },
+              { icon: GitCommit, name: "DevDNA", note: "commit history", engine: EngineType.DEVDNA },
+              { icon: Bug, name: "BugPredictor", note: "defect risk", engine: EngineType.BUGPREDICTOR },
+            ].map((e, i) => (
+              <EngineRow
+                key={e.name}
+                index={String(i + 1).padStart(2, "0")}
+                icon={e.icon}
+                name={e.name}
+                note={e.note}
+                engine={e.engine}
+                onSelect={props?.onSelectEngine}
+              />
+            ))}
+          </div>
+          <div className="divide-y divide-line">
+            {[
+              { icon: ShieldAlert, name: "ArchGuard", note: "design review", engine: EngineType.ARCHGUARD },
+              { icon: DollarSign, name: "CloudCost", note: "infra spend", engine: EngineType.CLOUDCOST },
+              { icon: Network, name: "DataLineage", note: "schema flow", engine: EngineType.DATALINEAGE },
+              { icon: Bot, name: "Agent console", note: "automation", engine: EngineType.AGENT },
+            ].map((e, i) => (
+              <EngineRow
+                key={e.name}
+                index={String(i + 6).padStart(2, "0")}
+                icon={e.icon}
+                name={e.name}
+                note={e.note}
+                engine={e.engine}
+                onSelect={props?.onSelectEngine}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <p className="mono-label pt-1">
+        genai hackathon mumbai · cybersecurity track · guardianai v1.0
+      </p>
+
+      {/* autofix results */}
+      <Modal
+        open={autofixModalOpen}
+        onClose={() => setAutofixModalOpen(false)}
+        title="Proposed autofix edits"
+        meta={autofixResults ? `${countLabel(autofixResults.length, "file")} · dry run` : "dry run"}
+        footer={
+          autofixResults && autofixResults.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button onClick={downloadEdits} className="btn btn-quiet">
+                Download edits
+              </button>
+              <button onClick={createPrFromEdits} className="btn btn-primary">
+                <GitPullRequest size={14} /> Open pull request
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {autofixError && (
+          <div className="border border-red-700/60 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+            {autofixError}
+          </div>
         )}
-
-        {/* Key Features */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          className="bg-gradient-to-br from-slate-900/50 to-blue-950/30 rounded-2xl p-6 border border-blue-700/30 mt-8"
-        >
-          <h3 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-yellow-400" />
-            Why GuardianAI is Different
-          </h3>
-          <div className="grid md:grid-cols-2 gap-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle className="w-5 h-5 text-green-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-white font-semibold text-sm">Autonomous Remediation</p>
-                <p className="text-slate-400 text-xs">Creates secure code patches and GitHub PRs automatically</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <CheckCircle className="w-5 h-5 text-green-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-white font-semibold text-sm">Business Logic Detection</p>
-                <p className="text-slate-400 text-xs">Catches flaws that $50K/year tools miss (price manipulation, etc.)</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <CheckCircle className="w-5 h-5 text-green-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-white font-semibold text-sm">Self-Learning Loop</p>
-                <p className="text-slate-400 text-xs">Improves detection patterns from every scan and fix acceptance</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <CheckCircle className="w-5 h-5 text-green-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-white font-semibold text-sm">Multi-Language Support</p>
-                <p className="text-slate-400 text-xs">JS, TS, Python, Java, PHP, Go - 6 languages with 100+ patterns</p>
-              </div>
-            </div>
+        {!autofixError && (!autofixResults || autofixResults.length === 0) && (
+          <div className="border border-dashed border-line px-4 py-8 text-center">
+            <p className="text-xs text-ink-3">No edits were proposed for this repository.</p>
           </div>
-        </motion.div>
-
-        {/* Hackathon Badge */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6 }}
-          className="bg-gradient-to-r from-yellow-900/30 to-orange-900/30 rounded-2xl p-4 border border-yellow-700/30 text-center mt-8"
-        >
-          <p className="text-yellow-400 font-semibold text-sm">
-            🏆 Built for GenAI Hackathon Mumbai 2025 - CyberSecurity Track
-          </p>
-          <p className="text-slate-400 text-xs mt-1">
-            Using Google's ADK + Vertex AI + Gemini 2.5 Flash
-          </p>
-        </motion.div>
-      </main>
-
-      {/* Footer */}
-      <footer className="w-full py-6 mt-16 flex flex-col items-center text-gray-500 text-sm">
-        <span>© 2025 AI Security Force | GenAI Hackathon Mumbai</span>
-        <span>GuardianAI v1.0</span>
-      </footer>
-      <Modal open={autofixModalOpen} onClose={() => setAutofixModalOpen(false)} title="Proposed Autofix Edits">
-        {!autofixResults || autofixResults.length === 0 ? (
-          <div className="text-slate-400">No edits proposed by the AI.</div>
-        ) : (
-          <div className="space-y-4">
+        )}
+        {autofixResults && autofixResults.length > 0 && (
+          <div className="space-y-3">
             {autofixResults.map((e, i) => (
-              <div key={i} className="border border-slate-700 rounded-lg p-3 bg-[#071021]">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="text-sm text-slate-300 font-semibold">{e.path}</div>
-                  <div className="text-xs text-slate-400">{e.summary}</div>
+              <div key={i} className="border border-line">
+                <div className="flex flex-col gap-1 border-b border-line bg-surface-2 px-3 py-2 sm:flex-row sm:items-baseline sm:justify-between">
+                  <span className="break-all font-mono text-xs text-ink-1">{e.path}</span>
+                  <span className="text-[11px] text-ink-3">{e.summary}</span>
                 </div>
-                <pre className="text-xs text-slate-200 bg-[#03121a] p-3 rounded-md overflow-auto whitespace-pre-wrap">{e.updatedContent.substring(0, 800)}</pre>
+                <pre className="max-h-64 overflow-auto bg-canvas p-3 text-[11px] leading-relaxed text-ink-2">
+                  {e.updatedContent.substring(0, 800)}
+                </pre>
               </div>
             ))}
-            <div className="flex items-center gap-3 justify-end">
-              <button onClick={downloadEdits} className="px-3 py-2 bg-slate-700 rounded text-sm">Download Edits</button>
-              <button
-                onClick={async () => {
-                  // Trigger server-side PR creation (server required)
-                  try {
-                    const res = await fetch('/api/autofix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repoUrl, edits: autofixResults }) });
-                    if (!res.ok) throw new Error(await res.text());
-                    const data = await res.json();
-                    alert('PR created: ' + (data.html_url || JSON.stringify(data)));
-                  } catch (err: any) {
-                    alert('Server PR creation failed. See console. ' + (err.message || err));
-                    console.error(err);
-                  }
-                }}
-                className="px-3 py-2 bg-emerald-600 rounded text-sm text-white"
-              >
-                Create PR (requires server)
-              </button>
-            </div>
           </div>
         )}
       </Modal>
-      <Modal open={prOptionsOpen} onClose={() => setPrOptionsOpen(false)} title="Create Pull Request">
-        <div className="space-y-4">
-          <div>
-            <label className="text-sm text-slate-300">Repository</label>
-            <input disabled value={repoUrl} className="w-full mt-1 p-2 rounded bg-[#071021] text-sm text-slate-200" />
-          </div>
-          <div>
-            <label className="text-sm text-slate-300">Base branch (optional)</label>
-            <input value={prBase} onChange={(e) => setPrBase(e.target.value)} placeholder="main" className="w-full mt-1 p-2 rounded bg-[#071021] text-sm text-slate-200" />
-          </div>
-          <div>
-            <label className="text-sm text-slate-300">PR Title</label>
-            <input value={prTitleInput} onChange={(e) => setPrTitleInput(e.target.value)} className="w-full mt-1 p-2 rounded bg-[#071021] text-sm text-slate-200" />
-          </div>
-          <div>
-            <label className="text-sm text-slate-300">PR Body</label>
-            <textarea value={prBodyInput} onChange={(e) => setPrBodyInput(e.target.value)} rows={4} className="w-full mt-1 p-2 rounded bg-[#071021] text-sm text-slate-200" />
-          </div>
-          <div className="flex items-center justify-end gap-2">
-            <button onClick={() => setPrOptionsOpen(false)} className="px-3 py-2 bg-slate-700 rounded text-sm">Cancel</button>
-            <button
-              onClick={async () => {
-                try {
-                  setPrLoading(true);
-                  setPrUrl(null);
-                  const body: any = { repoUrl, dryRun: false };
-                  if (prTitleInput) body.prTitle = prTitleInput;
-                  if (prBodyInput) body.prBody = prBodyInput;
-                  if (prBase) body.prBase = prBase;
-                  const res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-                  const text = await res.text();
-                  if (!res.ok) {
-                    throw new Error(text || 'Server error');
-                  }
-                  let data: any = {};
-                  try { data = JSON.parse(text); } catch { data = text; }
-                  const pr = data.pr || data;
-                  const url = pr?.html_url || pr?.url || null;
-                  if (url) {
-                    setPrUrl(url);
-                    setPrModalOpen(true);
-                    setPrOptionsOpen(false);
-                  } else {
-                    alert('Scan completed but no PR url returned. See console.');
-                    console.log('Scan response:', data);
-                  }
-                } catch (e: any) {
-                  console.error('Create PR failed', e);
-                  alert('Create PR failed: ' + (e.message || e));
-                } finally {
-                  setPrLoading(false);
-                }
-              }}
-              className="px-3 py-2 bg-emerald-600 rounded text-sm text-white"
-            >
-              {prLoading ? 'Creating...' : 'Confirm Create PR'}
+
+      {/* pr options */}
+      <Modal
+        open={prOptionsOpen}
+        onClose={() => setPrOptionsOpen(false)}
+        title="Create pull request"
+        meta="review before opening"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button onClick={() => setPrOptionsOpen(false)} className="btn btn-quiet">
+              Cancel
+            </button>
+            <button onClick={createPr} disabled={prLoading} className="btn btn-primary">
+              {prLoading ? "Creating…" : "Confirm create PR"}
             </button>
           </div>
-        </div>
-      </Modal>
-      {/* Floating Create PR button - persistent and clearly visible */}
-      <div className="fixed bottom-6 right-6 z-50">
-        <button
-          onClick={() => {
-            if (!repoUrl) return alert('Please enter a repository URL first.');
-            setPrTitleInput(`GuardianAI: Automated Fixes ${new Date().toISOString().split('T')[0]}`);
-            setPrBodyInput('Proposed fixes generated by GuardianAI autonomous patch generator.');
-            setPrOptionsOpen(true);
-          }}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-3 rounded-full shadow-xl flex items-center gap-3"
-        >
-          <Rocket className="w-4 h-4" />
-          <span className="font-semibold">Create PR</span>
-        </button>
-      </div>
-      <Modal open={prModalOpen} onClose={() => setPrModalOpen(false)} title="Pull Request Created">
-        {prUrl ? (
-          <div className="space-y-4">
-            <p className="text-slate-300">A demo pull request was created successfully.</p>
-            <a href={prUrl} target="_blank" rel="noreferrer" className="text-blue-400 underline break-words">{prUrl}</a>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => { navigator.clipboard.writeText(prUrl || ''); alert('PR URL copied to clipboard'); }}
-                className="px-3 py-2 bg-slate-700 rounded text-sm"
-              >
-                Copy Link
-              </button>
-              <button onClick={() => setPrModalOpen(false)} className="px-3 py-2 bg-blue-600 rounded text-sm text-white">Close</button>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <label className="mono-label">repository</label>
+              <input disabled value={repoUrl} className="field mt-1 font-mono text-xs" />
+            </div>
+            <div className="min-w-0">
+              <label className="mono-label">base branch (optional)</label>
+              <input
+                value={prBase}
+                onChange={(e) => setPrBase(e.target.value)}
+                placeholder="main"
+                className="field mt-1 font-mono text-xs"
+              />
             </div>
           </div>
+          <div>
+            <label className="mono-label">pr title</label>
+            <input
+              value={prTitleInput}
+              onChange={(e) => setPrTitleInput(e.target.value)}
+              className="field mt-1"
+            />
+          </div>
+          <div>
+            <label className="mono-label">pr body</label>
+            <textarea
+              value={prBodyInput}
+              onChange={(e) => setPrBodyInput(e.target.value)}
+              rows={4}
+              className="field mt-1"
+            />
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink-3">
+            The server needs <code className="font-mono text-ink-2">AUTO_PR</code> and a configured{" "}
+            <code className="font-mono text-ink-2">GITHUB_TOKEN</code> to open pull requests.
+          </p>
+          {prError && (
+            <div className="border border-red-700/60 bg-red-950/30 px-3 py-2 text-xs break-words text-red-200">
+              {prError}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* pr created */}
+      <Modal
+        open={prModalOpen}
+        onClose={() => setPrModalOpen(false)}
+        title="Pull request created"
+        footer={
+          prUrl ? (
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => navigator.clipboard?.writeText(prUrl || "")}
+                className="btn btn-quiet"
+              >
+                Copy link
+              </button>
+              <button onClick={() => setPrModalOpen(false)} className="btn btn-primary">
+                Done
+              </button>
+            </div>
+          ) : null
+        }
+      >
+        {prUrl ? (
+          <div className="space-y-3">
+            <p className="text-xs text-ink-2">The patch set was pushed and a pull request opened.</p>
+            <a
+              href={prUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="block break-words border border-line bg-canvas p-2 font-mono text-[11px] text-amber-500 underline underline-offset-2"
+            >
+              {prUrl}
+            </a>
+          </div>
         ) : (
-          <div className="text-slate-400">No PR URL available.</div>
+          <p className="text-xs text-ink-3">No PR URL available.</p>
         )}
       </Modal>
+
       <AutoscanManager open={autoscanOpen} onClose={() => setAutoscanOpen(false)} />
     </div>
   );
 };
 
 export default AgentDashboard;
-

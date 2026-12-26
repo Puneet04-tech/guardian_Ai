@@ -1,0 +1,616 @@
+import type { Severity } from '../lib/report';
+
+/* ============================================================
+   Local audit rules
+   Deterministic pattern rules with CWE/OWASP mapping.
+   They run in the browser: no key, no network, no model.
+   ============================================================ */
+
+export type Pack = 'injection' | 'secrets' | 'crypto' | 'config' | 'custom';
+
+export interface Rule {
+  id: string;
+  pack: Pack;
+  title: string;
+  severity: Severity;
+  confidence: number;
+  cwe: string;
+  owasp: string;
+  pattern: RegExp;
+  message: string;
+  remediation: string;
+  /** Optional gate: return false to drop a matched line. */
+  filter?: (line: string, value: string) => boolean;
+}
+
+const notPlaceholder = (value: string) => {
+  const v = value.trim().toLowerCase();
+  if (v.length < 6) return false;
+  if (/^(process\.env|x{3,}|\*{3,}|changeme|change-me|placeholder|example|your[_-]|todo|test|dummy|sample|redacted)/.test(v)) return false;
+  if (v.includes('${') || v.includes('process.env')) return false;
+  return true;
+};
+
+export const RULES: Rule[] = [
+  /* ---------- injection ---------- */
+  {
+    id: 'sql-template',
+    pack: 'injection',
+    title: 'SQL built from a template string',
+    severity: 'CRITICAL',
+    confidence: 88,
+    cwe: 'CWE-89',
+    owasp: 'A03:2021',
+    pattern: /(?:query|execute|raw|findOne|aggregate)\s*\(\s*[`'"][^`'"]*\$\{/gi,
+    message: 'A query is assembled with interpolated input. Any caller can change the statement.',
+    remediation: 'Pass values as bound parameters: db.query("SELECT ... WHERE id = $1", [id]).',
+  },
+  {
+    id: 'sql-concat',
+    pack: 'injection',
+    title: 'SQL built with string concatenation',
+    severity: 'CRITICAL',
+    confidence: 80,
+    cwe: 'CWE-89',
+    owasp: 'A03:2021',
+    pattern: /(?:query|execute)\s*\([^)]*\+\s*(?:req\.|params\.|body\.|ctx\.)/gi,
+    message: 'Request data is added to a statement with +.',
+    remediation: 'Use bound parameters or the query builder parameter API.',
+  },
+  {
+    id: 'eval-call',
+    pack: 'injection',
+    title: 'eval() on runtime data',
+    severity: 'CRITICAL',
+    confidence: 92,
+    cwe: 'CWE-95',
+    owasp: 'A03:2021',
+    pattern: /\beval\s*\(/g,
+    message: 'eval runs whatever string it receives, with full app privileges.',
+    remediation: 'Remove eval. Use JSON.parse for data, or a lookup map for behaviour.',
+  },
+  {
+    id: 'new-function',
+    pack: 'injection',
+    title: 'new Function() compiles a string',
+    severity: 'HIGH',
+    confidence: 85,
+    cwe: 'CWE-95',
+    owasp: 'A03:2021',
+    pattern: /new\s+Function\s*\(/g,
+    message: 'new Function compiles and runs code from a string, like eval.',
+    remediation: 'Replace with an explicit function or a dispatch table.',
+  },
+  {
+    id: 'exec-template',
+    pack: 'injection',
+    title: 'Shell command with interpolated input',
+    severity: 'CRITICAL',
+    confidence: 90,
+    cwe: 'CWE-78',
+    owasp: 'A03:2021',
+    pattern: /(?:exec|execSync)\s*\(\s*`[^`]*\$\{/g,
+    message: 'A shell command is built from a template string. Input can add commands.',
+    remediation: 'Use execFile with an argument array. Never build a shell string.',
+  },
+  {
+    id: 'spawn-shell',
+    pack: 'injection',
+    title: 'Shell invoked with -c',
+    severity: 'HIGH',
+    confidence: 75,
+    cwe: 'CWE-78',
+    owasp: 'A03:2021',
+    pattern: /spawn(?:Sync)?\s*\(\s*['"](?:sh|bash|zsh|cmd)['"]\s*,\s*\[\s*['"]-c/g,
+    message: 'A shell receives a command string. Quoting bugs become command injection.',
+    remediation: 'Call the program directly with an arguments array.',
+  },
+  {
+    id: 'innerhtml',
+    pack: 'injection',
+    title: 'innerHTML assignment',
+    severity: 'HIGH',
+    confidence: 82,
+    cwe: 'CWE-79',
+    owasp: 'A03:2021',
+    pattern: /\.innerHTML\s*=/g,
+    message: 'Writing to innerHTML parses the string as HTML, so markup in the data runs.',
+    remediation: 'Use textContent for text, or sanitise with a maintained HTML sanitiser.',
+  },
+  {
+    id: 'dangerous-html',
+    pack: 'injection',
+    title: 'dangerouslySetInnerHTML',
+    severity: 'HIGH',
+    confidence: 85,
+    cwe: 'CWE-79',
+    owasp: 'A03:2021',
+    pattern: /dangerouslySetInnerHTML/g,
+    message: 'React bypasses escaping for this branch and renders raw HTML.',
+    remediation: 'Render text, or sanitise the HTML with DOMPurify before this call.',
+  },
+  {
+    id: 'document-write',
+    pack: 'injection',
+    title: 'document.write',
+    severity: 'MEDIUM',
+    confidence: 70,
+    cwe: 'CWE-79',
+    owasp: 'A03:2021',
+    pattern: /document\.write(?:ln)?\s*\(/g,
+    message: 'document.write inserts markup into the page.',
+    remediation: 'Create elements and set textContent instead.',
+  },
+  {
+    id: 'path-traversal',
+    pack: 'injection',
+    title: 'File path built from request data',
+    severity: 'HIGH',
+    confidence: 78,
+    cwe: 'CWE-22',
+    owasp: 'A01:2021',
+    pattern: /(?:readFile|readFileSync|createReadStream|sendFile|readdir)\s*\(\s*(?:path\.join\s*\(\s*[^)]*req\.|[^,)]*\+\s*req\.|[`'"]\s*[^`'"]*\$\{[^}]*req\.|req\.)/g,
+    message: 'The file path includes request input, so ../ can leave the intended directory.',
+    remediation: 'Resolve the path and check it starts with the allowed root, or map ids to known files.',
+  },
+  {
+    id: 'res-reflection',
+    pack: 'injection',
+    title: 'Request data returned without escaping',
+    severity: 'MEDIUM',
+    confidence: 65,
+    cwe: 'CWE-79',
+    owasp: 'A03:2021',
+    pattern: /res\.(?:send|write)\s*\(\s*(?:req\.(?:query|body|params)|`\$\{req\.)/g,
+    message: 'Raw request data is written into the response body.',
+    remediation: 'Return JSON with res.json and let the client escape, or encode the value.',
+  },
+  {
+    id: 'open-redirect',
+    pack: 'injection',
+    title: 'Redirect target from request data',
+    severity: 'HIGH',
+    confidence: 76,
+    cwe: 'CWE-601',
+    owasp: 'A01:2021',
+    pattern: /res\.redirect\s*\(\s*(?:req\.(?:query|body|params)|`\$\{req\.)/g,
+    message: 'The redirect target comes from the request. Attackers can send users to another site.',
+    remediation: 'Allow only relative paths, or match the target against an allow-list.',
+  },
+  {
+    id: 'ssrf',
+    pack: 'injection',
+    title: 'Outbound request to a request-supplied URL',
+    severity: 'HIGH',
+    confidence: 74,
+    cwe: 'CWE-918',
+    owasp: 'A10:2021',
+    pattern: /(?:fetch|axios(?:\.(?:get|post|put|delete))?|got|request|https?\.get)\s*\(\s*(?:req\.(?:query|body|params)|`\$\{req\.)/g,
+    message: 'The server fetches a URL supplied by the caller, including internal hosts.',
+    remediation: 'Match the host against an allow-list and block private address ranges.',
+  },
+  {
+    id: 'nosql-injection',
+    pack: 'injection',
+    title: 'Query object built from request body',
+    severity: 'HIGH',
+    confidence: 72,
+    cwe: 'CWE-943',
+    owasp: 'A03:2021',
+    pattern: /\.(?:find|findOne|updateOne|deleteOne)\s*\(\s*\{[^}]*:\s*req\.(?:body|query)/g,
+    message: 'The query document accepts request data, so operators such as $ne can be injected.',
+    remediation: 'Pick known fields and cast each to the expected type before the query.',
+  },
+  {
+    id: 'proto-pollution',
+    pack: 'injection',
+    title: 'Request body merged into an object',
+    severity: 'HIGH',
+    confidence: 70,
+    cwe: 'CWE-1321',
+    owasp: 'A08:2021',
+    pattern: /(?:Object\.assign|merge|defaultsDeep)\s*\(\s*[A-Za-z_$][\w$]*\s*,\s*(?:req\.body|JSON\.parse\s*\(\s*req\.)/g,
+    message: 'A merge with caller data can reach Object.prototype through __proto__.',
+    remediation: 'Copy known keys only, or use a safe merge with a null-prototype target.',
+  },
+  {
+    id: 'deserialization',
+    pack: 'injection',
+    title: 'Unsafe deserialisation',
+    severity: 'CRITICAL',
+    confidence: 80,
+    cwe: 'CWE-502',
+    owasp: 'A08:2021',
+    pattern: /(?:unserialize\s*\(|pickle\.loads\s*\(|yaml\.load\s*\(\s*[^,)]*\))/g,
+    message: 'These loaders can build arbitrary objects from the input.',
+    remediation: 'Use JSON, or a safe loader (yaml.safe_load / SafeLoader) with a schema.',
+  },
+
+  /* ---------- secrets ---------- */
+  {
+    id: 'hardcoded-secret',
+    pack: 'secrets',
+    title: 'Hard-coded credential',
+    severity: 'CRITICAL',
+    confidence: 78,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /(?:api[_-]?key|apikey|secret|client[_-]?secret|token|passwd|password|access[_-]?key)\s*[:=]\s*['"]([^'"\n]{6,})['"]/gi,
+    message: 'A credential is written in the source. Everyone with the repo has it.',
+    remediation: 'Move the value to the environment (process.env) and rotate the key.',
+    filter: (_line, value) => notPlaceholder(value),
+  },
+  {
+    id: 'private-key',
+    pack: 'secrets',
+    title: 'Private key block in source',
+    severity: 'CRITICAL',
+    confidence: 96,
+    cwe: 'CWE-798',
+    owasp: 'A02:2021',
+    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+    message: 'A private key is stored in the tree.',
+    remediation: 'Revoke the key pair, generate a new one, and load it from a secret store.',
+  },
+  {
+    id: 'aws-key',
+    pack: 'secrets',
+    title: 'AWS access key id',
+    severity: 'CRITICAL',
+    confidence: 94,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /AKIA[0-9A-Z]{16}/g,
+    message: 'A long-lived AWS access key id is present.',
+    remediation: 'Disable the key in IAM and use a role or short-lived credentials.',
+  },
+  {
+    id: 'github-token',
+    pack: 'secrets',
+    title: 'GitHub token',
+    severity: 'CRITICAL',
+    confidence: 95,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /gh[pousr]_[A-Za-z0-9]{30,}/g,
+    message: 'A GitHub token is in the source.',
+    remediation: 'Revoke the token, then use a fine-grained token from CI secrets.',
+  },
+  {
+    id: 'google-key',
+    pack: 'secrets',
+    title: 'Google API key',
+    severity: 'CRITICAL',
+    confidence: 93,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /AIza[0-9A-Za-z\-_]{35}/g,
+    message: 'A Google API key is in the source.',
+    remediation: 'Restrict the key by referrer and service, then rotate it.',
+  },
+  {
+    id: 'stripe-key',
+    pack: 'secrets',
+    title: 'Stripe live secret key',
+    severity: 'CRITICAL',
+    confidence: 96,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /sk_live_[A-Za-z0-9]{16,}/g,
+    message: 'A live payment secret key is in the source.',
+    remediation: 'Roll the key in the Stripe dashboard and keep the new one server-side only.',
+  },
+  {
+    id: 'slack-token',
+    pack: 'secrets',
+    title: 'Slack token',
+    severity: 'HIGH',
+    confidence: 88,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /xox[baprs]-[A-Za-z0-9-]{10,}/g,
+    message: 'A Slack token is present.',
+    remediation: 'Revoke it in Slack and load the replacement from the environment.',
+  },
+  {
+    id: 'db-url',
+    pack: 'secrets',
+    title: 'Database URL with credentials',
+    severity: 'CRITICAL',
+    confidence: 90,
+    cwe: 'CWE-798',
+    owasp: 'A02:2021',
+    pattern: /(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:@\s/'"]+:[^@\s/'"]+@/gi,
+    message: 'A connection string carries a user and a password.',
+    remediation: 'Rotate the database password and inject the URL from the environment.',
+  },
+  {
+    id: 'jwt-literal',
+    pack: 'secrets',
+    title: 'Serialised JWT in source',
+    severity: 'HIGH',
+    confidence: 80,
+    cwe: 'CWE-798',
+    owasp: 'A07:2021',
+    pattern: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,
+    message: 'A signed token is stored in the code.',
+    remediation: 'Treat the token as leaked: revoke the session and remove the string.',
+  },
+  {
+    id: 'log-secret',
+    pack: 'secrets',
+    title: 'Credential written to the log',
+    severity: 'MEDIUM',
+    confidence: 72,
+    cwe: 'CWE-532',
+    owasp: 'A09:2021',
+    pattern: /console\.(?:log|info|debug|error)\s*\([^)]*(?:password|secret|token|apiKey|authorization)/gi,
+    message: 'A secret reaches the log stream, where more people can read it.',
+    remediation: 'Log an id or a hash instead of the secret.',
+  },
+
+  /* ---------- crypto ---------- */
+  {
+    id: 'weak-hash',
+    pack: 'crypto',
+    title: 'MD5 or SHA-1 used',
+    severity: 'HIGH',
+    confidence: 90,
+    cwe: 'CWE-328',
+    owasp: 'A02:2021',
+    pattern: /createHash\s*\(\s*['"](?:md5|sha1)['"]/gi,
+    message: 'MD5 and SHA-1 are broken for security use.',
+    remediation: 'Use SHA-256 or SHA-3, and a password hash such as Argon2id or bcrypt.',
+  },
+  {
+    id: 'legacy-cipher',
+    pack: 'crypto',
+    title: 'createCipher without an IV',
+    severity: 'HIGH',
+    confidence: 88,
+    cwe: 'CWE-327',
+    owasp: 'A02:2021',
+    pattern: /createCipher\s*\(/g,
+    message: 'createCipher derives the key and IV from a password, which is not safe.',
+    remediation: 'Use createCipheriv with a random IV and an authenticated mode such as GCM.',
+  },
+  {
+    id: 'weak-random',
+    pack: 'crypto',
+    title: 'Math.random for a secret',
+    severity: 'HIGH',
+    confidence: 84,
+    cwe: 'CWE-338',
+    owasp: 'A02:2021',
+    pattern: /Math\.random\(\)[^\n]{0,40}(?:token|secret|password|salt|nonce|otp)|(?:token|secret|password|salt|nonce|otp)[^\n]{0,40}Math\.random\(\)/gi,
+    message: 'Math.random is not a cryptographic source, so values are guessable.',
+    remediation: 'Use crypto.randomBytes(32) or crypto.randomUUID().',
+  },
+  {
+    id: 'tls-off',
+    pack: 'crypto',
+    title: 'TLS verification disabled',
+    severity: 'HIGH',
+    confidence: 92,
+    cwe: 'CWE-295',
+    owasp: 'A02:2021',
+    pattern: /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0/g,
+    message: 'Certificate checks are off, so a network attacker can impersonate the peer.',
+    remediation: 'Remove the flag and install the issuing CA certificate.',
+  },
+  {
+    id: 'http-url',
+    pack: 'crypto',
+    title: 'Plain HTTP endpoint',
+    severity: 'MEDIUM',
+    confidence: 60,
+    cwe: 'CWE-319',
+    owasp: 'A02:2021',
+    pattern: /['"]http:\/\/(?!localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/g,
+    message: 'Traffic to this endpoint is not encrypted.',
+    remediation: 'Use https and redirect http to https at the edge.',
+  },
+  {
+    id: 'weak-bcrypt',
+    pack: 'crypto',
+    title: 'Low bcrypt cost',
+    severity: 'MEDIUM',
+    confidence: 75,
+    cwe: 'CWE-916',
+    owasp: 'A02:2021',
+    pattern: /bcrypt\.(?:hash|hashSync)\s*\([^,]+,\s*(?:[1-9]|10)\s*\)/g,
+    message: 'A cost of 10 or less is cheap to brute force on modern hardware.',
+    remediation: 'Use a cost of 12 or more, and measure the hash time on the deployment host.',
+  },
+  {
+    id: 'jwt-decode',
+    pack: 'crypto',
+    title: 'JWT read without verification',
+    severity: 'HIGH',
+    confidence: 62,
+    cwe: 'CWE-347',
+    owasp: 'A07:2021',
+    pattern: /jwt\.decode\s*\(/g,
+    message: 'jwt.decode reads claims without checking the signature.',
+    remediation: 'Use jwt.verify with the expected algorithm and secret or public key.',
+  },
+  {
+    id: 'verify-false',
+    pack: 'crypto',
+    title: 'Signature check disabled',
+    severity: 'CRITICAL',
+    confidence: 88,
+    cwe: 'CWE-347',
+    owasp: 'A08:2021',
+    pattern: /(?:verify\s*:\s*false|algorithms\s*:\s*\[\s*['"]none['"]\s*\])/g,
+    message: 'Verification is switched off, so a forged token is accepted.',
+    remediation: 'Enable verification and pin the accepted algorithm list.',
+  },
+
+  /* ---------- config ---------- */
+  {
+    id: 'cors-any',
+    pack: 'config',
+    title: 'CORS allows every origin',
+    severity: 'MEDIUM',
+    confidence: 88,
+    cwe: 'CWE-942',
+    owasp: 'A05:2021',
+    pattern: /origin\s*:\s*['"]\*['"]/g,
+    message: 'Any site can call the API with the user cookie.',
+    remediation: 'List the allowed origins, and do not combine * with credentials.',
+  },
+  {
+    id: 'csrf-off',
+    pack: 'config',
+    title: 'CSRF protection disabled',
+    severity: 'HIGH',
+    confidence: 80,
+    cwe: 'CWE-352',
+    owasp: 'A01:2021',
+    pattern: /(?:csrf\s*:\s*false|csrfProtection\s*:\s*false|disableCsrf\s*:\s*true)/g,
+    message: 'State-changing requests can be started by another site.',
+    remediation: 'Keep CSRF tokens on, or use SameSite=strict cookies with an origin check.',
+  },
+  {
+    id: 'cookie-insecure',
+    pack: 'config',
+    title: 'Session cookie without secure flags',
+    severity: 'MEDIUM',
+    confidence: 78,
+    cwe: 'CWE-614',
+    owasp: 'A05:2021',
+    pattern: /(?:secure\s*:\s*false|httpOnly\s*:\s*false|sameSite\s*:\s*['"]none['"])/g,
+    message: 'A cookie setting removes a browser protection.',
+    remediation: 'Set secure: true, httpOnly: true and sameSite: "lax" or "strict".',
+  },
+  {
+    id: 'unsafe-inline',
+    pack: 'config',
+    title: 'CSP allows inline scripts',
+    severity: 'MEDIUM',
+    confidence: 82,
+    cwe: 'CWE-1021',
+    owasp: 'A05:2021',
+    pattern: /unsafe-inline/g,
+    message: 'unsafe-inline keeps injected inline scripts working.',
+    remediation: 'Use nonces or hashes for inline scripts and drop unsafe-inline.',
+  },
+  {
+    id: 'debug-true',
+    pack: 'config',
+    title: 'Debug mode left on',
+    severity: 'LOW',
+    confidence: 70,
+    cwe: 'CWE-489',
+    owasp: 'A05:2021',
+    pattern: /\bdebug\s*:\s*true\b/g,
+    message: 'Debug mode can print stack traces and internal state to users.',
+    remediation: 'Drive the flag from an environment variable that is false in production.',
+  },
+  {
+    id: 'world-writable',
+    pack: 'config',
+    title: 'World-writable file mode',
+    severity: 'MEDIUM',
+    confidence: 85,
+    cwe: 'CWE-732',
+    owasp: 'A05:2021',
+    pattern: /chmod(?:Sync)?\s*\([^)]*0o?777/g,
+    message: 'Mode 777 lets any local user change the file.',
+    remediation: 'Use the narrowest mode that works, for example 0o600 for a secret file.',
+  },
+  {
+    id: 'temp-file',
+    pack: 'config',
+    title: 'Predictable temporary path',
+    severity: 'MEDIUM',
+    confidence: 68,
+    cwe: 'CWE-377',
+    owasp: 'A01:2021',
+    pattern: /(?:writeFile|createWriteStream)\s*\(\s*['"]\/tmp\//g,
+    message: 'A fixed /tmp name can be replaced by another local process.',
+    remediation: 'Use fs.mkdtemp or os.tmpdir with a random name.',
+  },
+  {
+    id: 'express-json-large',
+    pack: 'config',
+    title: 'Body limit above 5 MB',
+    severity: 'LOW',
+    confidence: 65,
+    cwe: 'CWE-400',
+    owasp: 'A04:2021',
+    pattern: /express\.(?:json|urlencoded)\s*\(\s*\{[^}]*limit\s*:\s*['"](\d{2,})\s*(mb|gb)/gi,
+    message: 'A large body limit makes memory exhaustion easy.',
+    remediation: 'Keep the limit at or below 1 MB, or stream large uploads to storage.',
+    filter: (_line, value) => Number(value) > 5,
+  },
+];
+
+/* ---------- file-level rules, they need the whole file ---------- */
+
+export interface FileCheck {
+  id: string;
+  pack: Pack;
+  title: string;
+  severity: Severity;
+  cwe: string;
+  owasp: string;
+  message: string;
+  remediation: string;
+  test: (name: string, text: string) => boolean;
+}
+
+export const FILE_CHECKS: FileCheck[] = [
+  {
+    id: 'express-no-helmet',
+    pack: 'config',
+    title: 'Express app without helmet',
+    severity: 'MEDIUM',
+    cwe: 'CWE-693',
+    owasp: 'A05:2021',
+    message: 'No security headers are set, so the browser gets no baseline protections.',
+    remediation: 'app.use(helmet()) before the routes.',
+    test: (name, text) => /\.(?:js|ts)$/.test(name) && /\bexpress\s*\(/.test(text) && !/helmet/.test(text),
+  },
+  {
+    id: 'express-no-rate-limit',
+    pack: 'config',
+    title: 'Login endpoint without rate limit',
+    severity: 'MEDIUM',
+    cwe: 'CWE-307',
+    owasp: 'A07:2021',
+    message: 'A login route has no limiter, so passwords can be guessed at full speed.',
+    remediation: 'Add express-rate-limit on the login route and lock an account after repeated failures.',
+    test: (_name, text) => /['"]\/(?:login|signin|auth)['"]/.test(text) && !/rateLimit|rate-limit|limiter/.test(text),
+  },
+  {
+    id: 'env-file-tracked',
+    pack: 'secrets',
+    title: '.env file with real values',
+    severity: 'HIGH',
+    cwe: 'CWE-798',
+    owasp: 'A05:2021',
+    message: 'This file holds live configuration and usually must not be in version control.',
+    remediation: 'Add the file to .gitignore and rotate every value it contains.',
+    test: (name, text) => /(^|\/)\.env(\.|$)/.test(name) && /=\S{8,}/.test(text) && !/example|sample/i.test(name),
+  },
+];
+
+/* ---------- entropy check for values without a recognisable prefix ---------- */
+
+export const shannonEntropy = (value: string): number => {
+  const counts = new Map<string, number>();
+  for (const char of value) counts.set(char, (counts.get(char) || 0) + 1);
+  let entropy = 0;
+  counts.forEach((count) => {
+    const p = count / value.length;
+    entropy -= p * Math.log2(p);
+  });
+  return entropy;
+};
+
+export const SUSPICIOUS_ASSIGNMENT =
+  /(?:^|[^\w])(?:[A-Za-z_][\w.-]{0,40})(?:KEY|SECRET|TOKEN|PASSWORD|PASS|SALT|PRIVATE)[\w.-]{0,20}\s*[:=]\s*['"]([A-Za-z0-9+/=_\-.]{20,})['"]/;
+
+export const ENTROPY_THRESHOLD = 4.2;

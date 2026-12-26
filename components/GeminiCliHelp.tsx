@@ -1,51 +1,51 @@
 import React from 'react';
+import { X } from 'lucide-react';
 
 export default function GeminiCliHelp({ onClose }: { onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose}></div>
-      <div className="relative bg-slate-900 rounded-lg shadow-xl max-w-2xl w-full p-6 text-slate-100">
-        <div className="flex items-start justify-between">
-          <h3 className="text-xl font-semibold">Gemini CLI (gcloud) Quick Start</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">Close</button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center" role="dialog" aria-modal="true" aria-label="Model setup">
+      <div className="absolute inset-0 bg-black/60" onClick={onClose}></div>
+      <div className="relative m-4 max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[12px] border border-line-2 bg-surface p-5 text-ink-1 shadow-2xl sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold">Model setup</h3>
+            <p className="mono-label mt-1">groq recommended · google optional</p>
+          </div>
+          <button onClick={onClose} className="btn btn-quiet px-2" aria-label="Close setup help">
+            <X size={15} />
+          </button>
         </div>
 
-        <div className="mt-4 space-y-3 text-sm text-slate-300">
-          <p>Use the Google Cloud CLI to run Gemini model calls from your authenticated gcloud project. This is optional — the app uses the Node SDK/API by default.</p>
+        <div className="mt-4 space-y-3 text-[12.5px] leading-relaxed text-ink-2">
+          <p>
+            GuardianAI runs its pattern engine locally with no key. A model adds deeper review and patch
+            generation. Groq is the recommended provider: it is fast and its limits are easy to plan. Keys stay
+            on the server and never reach the browser.
+          </p>
 
-          <div className="bg-slate-800 p-3 rounded">
-            <div className="font-medium">Install & authenticate</div>
-            <pre className="mt-2 bg-slate-900 p-3 rounded text-xs overflow-auto">{`# Install Cloud SDK
-https://cloud.google.com/sdk/docs/install
+          <div className="rounded-[8px] border border-line bg-surface-2 p-3">
+            <div className="font-medium text-ink-1">Groq (recommended)</div>
+            <pre className="mt-2 overflow-auto rounded-[6px] border border-line bg-canvas p-3 font-mono text-[11px] text-ink-2">{`# .env.local
+GROQ_API_KEY=your_groq_key
+# key: https://console.groq.com/keys
 
-# Authenticate (login + application default)
-gcloud auth login
-gcloud auth application-default login`}</pre>
+# optional tuning
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_TPM=8000        # 8000 on the free plan, 250000 on Developer
+GROQ_MODELS=         # optional comma-separated failover pool`}</pre>
           </div>
 
-          <div className="bg-slate-800 p-3 rounded">
-            <div className="font-medium">Set project & location</div>
-            <pre className="mt-2 bg-slate-900 p-3 rounded text-xs overflow-auto">{`gcloud config set project YOUR_PROJECT_ID
-# optional
-export GCLOUD_PROJECT=YOUR_PROJECT_ID
-# set location (e.g. us-central1)
-export VITE_VERTEX_LOCATION=us-central1`}</pre>
+          <div className="rounded-[8px] border border-line bg-surface-2 p-3">
+            <div className="font-medium text-ink-1">Check the setup</div>
+            <pre className="mt-2 overflow-auto rounded-[6px] border border-line bg-canvas p-3 font-mono text-[11px] text-ink-2">{`npm run dev
+# then open System health from the sidebar or header`}</pre>
           </div>
 
-          <div className="bg-slate-800 p-3 rounded">
-            <div className="font-medium">Enable CLI mode in project (dev)</div>
-            <pre className="mt-2 bg-slate-900 p-3 rounded text-xs overflow-auto">{`# in .env.local or shell
-USE_GEMINI_CLI=true
-# or VITE_USE_GEMINI_CLI=true (dev)
-`}</pre>
-          </div>
-
-          <div className="bg-slate-800 p-3 rounded">
-            <div className="font-medium">Test CLI locally</div>
-            <pre className="mt-2 bg-slate-900 p-3 rounded text-xs overflow-auto">{`npm run test:gemini-cli -- https://github.com/githubtraining/hellogitworld`}</pre>
-          </div>
-
-          <p className="text-slate-400 text-xs">If gcloud is not installed or the CLI fails, the server will automatically fall back to the Node SDK/API path.</p>
+          <p className="text-[11px] text-ink-3">
+            Restart the API server after changing .env.local. If the model fails or no key is set, the local
+            pattern engine still runs. Google models (Gemini API or Vertex AI) can be enabled later with
+            LLM_PROVIDER; see README.md. They are not required.
+          </p>
         </div>
       </div>
     </div>

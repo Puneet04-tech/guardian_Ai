@@ -1,59 +1,50 @@
 /// <reference types="vite/client" />
 
 import { AnalysisResult, BugAlert, CostItem, Decision, LineageNode, LineageLink, HotSpot, DeveloperMetric } from "../types";
-import { GoogleGenAI } from "@google/genai";
+import { clampScore, deriveThreatLevel } from "../lib/posture";
 
 // --- API CONFIGURATION ---
-const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY || "";
-const GITHUB_TOKEN = import.meta.env.VITE_GITHUB_TOKEN || "";
+// No credentials are read in the browser. Gemini and GitHub both go through the
+// Express API (server/aiProxy.ts), which owns GEMINI_API_KEY / GITHUB_TOKEN.
+const API_BASE = "/api";
 
-// Initialize Gemini AI
-let genAI: GoogleGenAI | null = null;
-if (GEMINI_API_KEY) {
-  genAI = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
-}
+/** Fetch a path on api.github.com through the authenticated server proxy. */
+const ghGet = (path: string) => fetch(`${API_BASE}/github?path=${encodeURIComponent(path)}`);
 
 // --- GOOGLE GEMINI CLIENT WITH LOCAL INTELLIGENCE FALLBACK ---
 const callGemini = async (systemPrompt: string, userPrompt: string, jsonMode: boolean = false) => {
-  if (!genAI) {
-    throw new Error("GEMINI_MISSING: Gemini API key not configured. Using local intelligence engine.");
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/gemini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemPrompt, userPrompt, jsonMode, temperature: 0.2, maxOutputTokens: 8192 }),
+    });
+  } catch {
+    throw new Error("GEMINI_ERROR: Could not reach the GuardianAI API server. Start it with `npm run dev:server`.");
   }
 
-  const prompt = `${systemPrompt}\n\n${userPrompt}`;
-  
-  const finalPrompt = jsonMode 
-    ? `${prompt}\n\nIMPORTANT: Respond with ONLY valid JSON. No additional text or markdown.`
-    : prompt;
-
-  // Try Gemini first
-  if (genAI) {
+  if (!res.ok) {
+    let message = `Gemini request failed (${res.status}).`;
+    let code = '';
     try {
-      const response = await genAI.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: finalPrompt,
-        config: {
-          temperature: 0.2,
-          maxOutputTokens: 8192,
-        }
-      });
-
-      return response.text || "";
-    } catch (error: any) {
-      const errorMsg = error.message || '';
-      
-      // Check for rate limit error (429) - fallback to local intelligence immediately
-      if (errorMsg.includes('429') || errorMsg.includes('rate limit') || errorMsg.includes('quota')) {
-        console.warn("⚠️ Gemini rate limit reached. Using enhanced local intelligence...");
-        throw new Error("RATE_LIMIT: Switching to local intelligence engine.");
-      }
-      
-      // For other errors, also fallback to local intelligence
-      console.warn("⚠️ Gemini API error. Falling back to local intelligence...");
-      throw new Error(`GEMINI_ERROR: ${errorMsg}`);
+      const payload = await res.json();
+      code = String(payload?.error || '');
+      if (payload?.message) message = String(payload.message);
+    } catch {
+      /* non-JSON error body */
     }
+    if (res.status === 503 || code === 'GEMINI_KEY_MISSING') {
+      throw new Error(`GEMINI_MISSING: ${message}`);
+    }
+    if (res.status === 429 || code === 'GEMINI_RATE_LIMIT') {
+      throw new Error(`RATE_LIMIT: ${message}`);
+    }
+    throw new Error(`GEMINI_ERROR: ${message}`);
   }
-  
-  throw new Error("GEMINI_MISSING: No Gemini API key configured.");
+
+  const data = await res.json().catch(() => ({} as any));
+  return typeof data?.text === 'string' ? data.text : "";
 };
 
 // --- GITHUB DEEP ANALYSIS SERVICE ---
@@ -92,22 +83,15 @@ const fetchGitHubContext = async (repoUrl: string): Promise<RepoContext> => {
   
   const owner = match[1];
   const repo = match[2];
-  const baseUrl = `https://api.github.com/repos/${owner}/${repo}`;
-  
-  const headers: HeadersInit = {
-    "Accept": "application/vnd.github.v3+json"
-  };
-  if (GITHUB_TOKEN) {
-    headers["Authorization"] = `Bearer ${GITHUB_TOKEN}`;
-  }
+  const repoPath = `repos/${owner}/${repo}`;
 
   // Helper to fetch text content
   const fetchText = async (path: string) => {
     try {
-      const res = await fetch(`${baseUrl}/contents/${path}`, { headers });
+      const res = await ghGet(`${repoPath}/contents/${path}`);
       if (!res.ok) {
-        if (res.status === 401) {
-          console.warn(`GitHub API: Authentication required. Add GITHUB_TOKEN for full access.`);
+        if (res.status === 503) {
+          console.warn(`GitHub proxy: server has no GITHUB_TOKEN; using unauthenticated limits.`);
         } else if (res.status === 404) {
           // File doesn't exist - this is normal, not an error
           return "";
@@ -131,7 +115,7 @@ const fetchGitHubContext = async (repoUrl: string): Promise<RepoContext> => {
   // 2. Fetch Commits (essential for analysis)
   let recentCommits: string[] = [];
   try {
-    const commitRes = await fetch(`${baseUrl}/commits?per_page=15`, { headers });
+    const commitRes = await ghGet(`${repoPath}/commits?per_page=15`);
     if (commitRes.ok) {
       const commits = await commitRes.json();
       recentCommits = commits.map((c: any) => {
@@ -152,10 +136,10 @@ const fetchGitHubContext = async (repoUrl: string): Promise<RepoContext> => {
   let structure = "";
   let fileList: string[] = [];
   try {
-    let treeRes = await fetch(`${baseUrl}/git/trees/main?recursive=1`, { headers });
+    let treeRes = await ghGet(`${repoPath}/git/trees/main?recursive=1`);
     let data = await treeRes.json();
     if (!treeRes.ok) {
-       treeRes = await fetch(`${baseUrl}/git/trees/master?recursive=1`, { headers });
+       treeRes = await ghGet(`${repoPath}/git/trees/master?recursive=1`);
        data = await treeRes.json();
     }
     if (treeRes.ok && data.tree) {
@@ -230,7 +214,7 @@ const fetchGitHubContext = async (repoUrl: string): Promise<RepoContext> => {
   };
 
   try {
-    const repoRes = await fetch(baseUrl, { headers });
+    const repoRes = await ghGet(repoPath);
     if (repoRes.ok) {
       const repoData = await repoRes.json();
       repoMetadata = {
@@ -252,7 +236,7 @@ const fetchGitHubContext = async (repoUrl: string): Promise<RepoContext> => {
   // 6. Fetch Contributors (Historical & Behavioral Analysis)
   let contributors: any[] = [];
   try {
-    const contribRes = await fetch(`${baseUrl}/contributors?per_page=10`, { headers });
+    const contribRes = await ghGet(`${repoPath}/contributors?per_page=10`);
     if (contribRes.ok) {
       const contribData = await contribRes.json();
       contributors = contribData.map((c: any) => ({
@@ -1389,13 +1373,18 @@ const generateLocalIntelligence = (repoUrl: string, context: RepoContext): Analy
   }
 
   // 5. Security Posture Assessment
+  const postureScore = clampScore(100 - (threats.length * 10) - (secrets.length * 15) - (pentestFindings.length * 8));
+  const criticalVulnerabilities =
+    bugs.filter(b => b.severity === 'CRITICAL').length +
+    secrets.filter(s => s.severity === 'CRITICAL').length;
+  const highVulnerabilities =
+    bugs.filter(b => b.severity === 'HIGH').length +
+    secrets.filter(s => s.severity === 'HIGH').length;
   const securityPosture = {
-    overallScore: Math.max(0, 100 - (threats.length * 10) - (secrets.length * 15) - (pentestFindings.length * 8)),
-    threatLevel: threats.filter(t => t.severity === 'CRITICAL').length > 0 ? 'CRITICAL' as const :
-                 threats.filter(t => t.severity === 'HIGH').length > 0 ? 'HIGH' as const :
-                 threats.length > 0 ? 'MEDIUM' as const : 'LOW' as const,
+    overallScore: postureScore,
+    threatLevel: deriveThreatLevel(postureScore, criticalVulnerabilities, highVulnerabilities),
     vulnerabilityCount: bugs.length + secrets.length,
-    criticalVulnerabilities: bugs.filter(b => b.severity === 'CRITICAL').length + secrets.length,
+    criticalVulnerabilities,
     encryptionScore: cryptoFiles.length > 0 ? 75 : 40,
     authenticationScore: authFiles.length > 0 ? 70 : 50,
     dataProtectionScore: secrets.length === 0 ? 85 : 30
@@ -1706,9 +1695,7 @@ export const createChatSession = () => {
 };
 
 export const sendMessageToGemini = async (chat: any, message: string, analysisData?: any, repoUrl?: string): Promise<string> => {
-  if (!genAI) {
-    return "⚠️ Gemini API key not configured. Please add VITE_GEMINI_API_KEY to your .env.local file to use the chat feature.";
-  }
+
 
   // Build context from repository analysis
   let contextInfo = '';
@@ -1762,7 +1749,8 @@ Provide clear, technical, well-structured answers about code quality, architectu
     return response || "I understand your question. Could you please provide more context?";
   } catch (error: any) {
     console.error("Chat error:", error);
-    throw new Error(`Failed to get response from Gemini AI: ${error.message}`);
+    // Keep the proxy's actionable message intact (Chat.tsx strips the code prefix).
+    throw error instanceof Error ? error : new Error(String(error));
   }
 };
 
@@ -1974,6 +1962,14 @@ Return ONLY the JSON object with ALL fields filled.`;
       // (threats, secrets, pentestFindings, securityPosture)
       console.log("🔧 Generating security engine data with local intelligence...");
       const localAnalysis = generateLocalIntelligence(repoUrl, context);
+      const mergedPosture = parsed.securityPosture || localAnalysis.securityPosture;
+      const mergedPostureScore = clampScore(mergedPosture?.overallScore);
+      const mergedPostureCritical = Number(mergedPosture?.criticalVulnerabilities) || 0;
+      const coherentPosture = {
+        ...mergedPosture,
+        overallScore: mergedPostureScore,
+        threatLevel: deriveThreatLevel(mergedPostureScore, mergedPostureCritical),
+      };
       
       // Merge metrics - use Gemini if available, otherwise use local
       const enhancedMetrics = {
@@ -1987,7 +1983,7 @@ Return ONLY the JSON object with ALL fields filled.`;
         threats: parsed.threats || localAnalysis.threats,
         secrets: parsed.secrets || localAnalysis.secrets,
         pentestFindings: parsed.pentestFindings || localAnalysis.pentestFindings,
-        securityPosture: parsed.securityPosture || localAnalysis.securityPosture,
+        securityPosture: coherentPosture,
         scaFindings: parsed.scaFindings || localAnalysis.scaFindings,
         osintFindings: parsed.osintFindings || localAnalysis.osintFindings,
         behavioralAnalysis: parsed.behavioralAnalysis || localAnalysis.behavioralAnalysis,
@@ -2041,6 +2037,16 @@ Return ONLY the JSON object with ALL fields filled.`;
         console.log("⚠️ Rate limit detected. Using local intelligence fallback...");
         // Use local intelligence immediately for rate limits
         return generateLocalIntelligence(repoUrl, context);
+      }
+
+      // A missing or rejected key will never recover by retrying.
+      if (
+        errorMsg.includes('GEMINI_MISSING') ||
+        errorMsg.includes('GEMINI_INVALID_KEY') ||
+        errorMsg.includes('rejected the server API key')
+      ) {
+        console.log("⚠️ Gemini credentials unavailable. Using local intelligence fallback...");
+        break;
       }
       
       if (attempt < 3) {

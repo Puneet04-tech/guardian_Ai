@@ -10,6 +10,8 @@ export enum EngineType {
   SECUREVAULT = 'SecureVault',
   PENTEST = 'PenTest',
   DASHBOARD = 'Dashboard',
+  AGENT = 'Agent',
+  LOCALAUDIT = 'LocalAudit',
   ROCKETCHAT = "ROCKETCHAT"
 }
 

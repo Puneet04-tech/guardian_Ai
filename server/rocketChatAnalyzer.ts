@@ -4,7 +4,7 @@
  * Implements domain-specific optimizations for chat/communication platforms
  */
 
-import { ContextReductionEngine, CodeContext, CodeFile, SecurityRelevanceMap, RepositoryMetadata } from './contextReduction';
+import { ContextReductionEngine, CodeContext, CodeFile, SecurityRelevanceMap, RepositoryMetadata } from './contextReduction.ts';
 
 export interface RocketChatContext {
   coreModules: Map<string, CoreModule>;

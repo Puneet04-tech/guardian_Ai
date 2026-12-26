@@ -32,3 +32,18 @@ GuardianAI — ready for Applied AI / Software Engineering interviews.
 - **Action:** Rather than clicking "allow secret" in GitHub, I changed the fixture literal to string concatenation (`'sk_live_' + '51H8xQ2K9mNpQrStUvWxYz123'`) so runtime detection behaves identically while static secret scanners don't see a literal token, then ran `git commit --amend` to rewrite the offending commit before pushing.
 - **Result:** GitHub accepted the push cleanly with Push Protection still fully enforced, zero secret-like literals in repo history, and intact demo behavior.
 - **Takeaway:** Don't bypass security gates for convenience — keep them enabled and fix the root cause cleanly.
+
+---
+
+## Quick Cold-Recall Prep (Questions Interviewers Actually Ask)
+
+1. **Why Wilson 95% confidence intervals instead of normal approximation (`p ± 1.96√(p(1-p)/n)`)?**
+   - Normal approximation breaks down when `n` is small (`n=16` or `n=30`) or when `p` is near `0` or `1` (at `p=1.0` it collapses to `[100%, 100%]`, which is statistically wrong). Wilson stays strictly inside `[0, 1]` and gives honest uncertainty bounds (`16/16` → **`[80.6%, 100.0%]`**, not fake certainty).
+2. **Why MRR (Mean Reciprocal Rank) matters here?**
+   - Our RAG prompt injects only `top-k=3` rules into a tight token budget. Recall@3 tells you *if* the right rule showed up; **MRR** (`mean(1/rank)`) tells you *how high* it ranked — rank 1 (`1.0`) vs rank 3 (`0.33`) matters directly for LLM attention and truncation.
+3. **Why TF-IDF + cosine instead of dense embeddings?**
+   - Deliberate tradeoff for a 45-doc fixed domain corpus rich in exact symbols (`CWE-89`, `readFileSync`, `rejectUnauthorized`). Zero API cost, `<1 ms` latency, deterministic CI, explainable scores. Upgrade path: **hybrid BM25 + dense embeddings + RRF** once corpus grows past ~500 unstructured docs.
+4. **What changed on the `PASS@2` self-repaired cases (`xss-innerhtml-vuln`, `xss-dangerously-vuln`)?**
+   - Attempt 1 failed closed-loop verification (`verifyEdits()` caught the finding still present or re-introduced in the DOM/JSX). The verifier formatted the exact rule ID, line number, and severity as structured feedback and re-prompted the model; Attempt 2 replaced the unsafe sink with safe text rendering (`textContent` / escaped JSX) and passed both AST syntax checking and scanner re-run.
+5. **Why only `n=16` live LLM cases?**
+   - Free-tier rate limits (`8k TPM`) and keeping `npm run eval:llm` fast (`~19s`) for interactive iteration. The CIs are reported explicitly so anyone reading knows the exact uncertainty, and the runner scales trivially via `--limit`.

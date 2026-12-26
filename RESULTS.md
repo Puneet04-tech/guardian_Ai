@@ -59,14 +59,26 @@ estimate by `6.25%`.
 Indexes all **45** built-in rules and file checks with CWE/OWASP mappings and
 remediation guidance.
 
-| Metric | Score (12 queries) |
-|---|---:|
-| Recall@1 | **91.7%** |
-| Recall@3 | **100.0%** |
-| MRR (Mean Reciprocal Rank) | **0.958** |
+| Metric | Score (`n=30` queries) | Wilson 95% CI |
+|---|---:|---:|
+| Recall@1 | **28/30 (93.3%)** | **78.7%–98.2%** |
+| Recall@3 | **29/30 (96.7%)** | **83.3%–99.4%** |
+| MRR (Mean Reciprocal Rank) | **0.950** | — |
 
 Served live via `POST /api/rag` and optionally injected into `POST /api/gemini`
 when `rag: true`.
+
+### Design tradeoff: Why TF-IDF over dense embeddings?
+- **Corpus size & vocabulary:** 45 curated security rules where exact identifiers
+  (`CWE-89`, `dangerouslySetInnerHTML`, `rejectUnauthorized`, `readFileSync`)
+  carry high signal. Lexical TF-IDF + cosine beats small dense models on exact
+  API/CWE lookups and never hallucinates semantic neighbors.
+- **Systems cost:** zero embedding API calls, `<1 ms` retrieval latency,
+  deterministic offline CI, and full explainability (every hit shows its cosine
+  score).
+- **When to upgrade:** once the corpus grows past ~500 unstructured docs (runbooks,
+  CVE write-ups, past PR diffs), switch to **hybrid BM25 + dense embeddings**
+  with Reciprocal Rank Fusion (RRF).
 
 ---
 

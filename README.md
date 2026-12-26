@@ -13,7 +13,7 @@ with automatic 3-model 429 failover and full latency/cost observability.
 **Result:** On a live 16-case Groq benchmark, single-shot **`pass@1` is 14/16
 (87.5%)** and closed-loop self-repair **`pass@3` reaches 16/16 (100.0%)** at
 **1.13 mean attempts**, **p50 = 814 ms**, **p95 = 2000 ms**, and
-**~$0.00009/call** — with **100% Recall@3 (MRR 0.958)** on the local RAG index
+**~$0.00009/call** — with **96.7% Recall@3 (MRR 0.950, n=30)** on the local RAG index
 and **26,882 LOC/sec** deterministic scan throughput. See
 [RESULTS.md](RESULTS.md) for exact commands and Wilson 95% confidence intervals,
 and [docs/engineering-stories.md](docs/engineering-stories.md) for STAR-format
